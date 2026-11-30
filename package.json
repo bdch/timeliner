@@ -1,0 +1,19 @@
+{
+  "name": "obisidian-timeline",
+  "version": "0.0.1",
+  "description": "Lebensziele and Activity views on one vertical timeline.",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "test": "npm run build && node --test tests/views.test.mjs",
+    "lint": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "obsidian": "^1.7.2",
+    "typescript": "^5.7.0"
+  }
+}

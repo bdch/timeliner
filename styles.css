@@ -1,1 +1,9 @@
 /* Plugin styles for the Timeline Engine. Keep selectors scoped to .ote-* . */
+
+.ote-view {
+  padding: 16px;
+}
+
+.ote-placeholder {
+  color: var(--text-muted);
+}

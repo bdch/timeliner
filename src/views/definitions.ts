@@ -1,0 +1,19 @@
+export interface ViewDefinition {
+  readonly type: string;
+  readonly displayText: string;
+  readonly icon: string;
+}
+
+export const GOALS_VIEW: ViewDefinition = {
+  type: "ote-goals-view",
+  displayText: "Lebensziele",
+  icon: "target",
+};
+
+export const ACTIVITY_VIEW: ViewDefinition = {
+  type: "ote-activity-view",
+  displayText: "Activity",
+  icon: "activity",
+};
+
+export const VIEW_DEFINITIONS: readonly ViewDefinition[] = [GOALS_VIEW, ACTIVITY_VIEW];
