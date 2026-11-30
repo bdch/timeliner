@@ -898,8 +898,153 @@ var GoalsView = class extends import_obsidian2.ItemView {
   }
 };
 
+// src/adapters/goal-watch.ts
+var GoalWatcher = class {
+  app;
+  emit;
+  snapshots = /* @__PURE__ */ new Map();
+  ready = false;
+  refs = [];
+  constructor(app, emit) {
+    this.app = app;
+    this.emit = emit;
+  }
+  start() {
+    this.refs.push({
+      offref: (ref) => this.app.metadataCache.offref(ref),
+      ref: this.app.metadataCache.on("resolved", () => this.seed())
+    });
+    this.refs.push({
+      offref: (ref) => this.app.metadataCache.offref(ref),
+      ref: this.app.metadataCache.on("changed", (file) => {
+        if (!this.ready) {
+          return;
+        }
+        if (!isGoalPath(file.path)) {
+          return;
+        }
+        void this.handleChange(file);
+      })
+    });
+    this.refs.push({
+      offref: (ref) => this.app.vault.offref(ref),
+      ref: this.app.vault.on("delete", (file) => {
+        if (isGoalPath(file.path)) {
+          this.snapshots.delete(file.path);
+        }
+      })
+    });
+  }
+  stop() {
+    for (const entry of this.refs) {
+      entry.offref(entry.ref);
+    }
+    this.refs = [];
+  }
+  seed() {
+    if (this.ready) {
+      return;
+    }
+    this.ready = true;
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (!isGoalPath(file.path)) {
+        continue;
+      }
+      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      if (frontmatter) {
+        this.snapshots.set(file.path, { ...frontmatter });
+      }
+    }
+  }
+  async handleChange(file) {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    if (!frontmatter) {
+      return;
+    }
+    const current = { ...frontmatter };
+    const previous = this.snapshots.get(file.path);
+    this.snapshots.set(file.path, current);
+    if (!previous) {
+      const meta2 = {};
+      for (const key of ["status", "type", "color", "start-date", "end-date", "plan-ende", "showOnTimeline"]) {
+        const value = current[key];
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+          meta2[key] = value;
+        }
+      }
+      await this.emit(
+        createActivityEvent({
+          type: "note",
+          origin: "goal-watch",
+          title: `Goal created: ${file.basename}`,
+          goalPath: file.path,
+          reason: "goal-created",
+          meta: meta2
+        })
+      );
+      return;
+    }
+    const meta = {};
+    let statusChanged = false;
+    let datesChanged = false;
+    if (previous.status !== current.status) {
+      statusChanged = true;
+      meta.status_before = String(previous.status ?? "");
+      meta.status_after = String(current.status ?? "");
+    }
+    if (previous["start-date"] !== current["start-date"]) {
+      datesChanged = true;
+      meta.start_date_before = String(previous["start-date"] ?? "");
+      meta.start_date_after = String(current["start-date"] ?? "");
+    }
+    if (previous["end-date"] !== current["end-date"]) {
+      datesChanged = true;
+      meta.end_date_before = String(previous["end-date"] ?? "");
+      meta.end_date_after = String(current["end-date"] ?? "");
+    }
+    if (previous["plan-ende"] !== current["plan-ende"]) {
+      datesChanged = true;
+      meta.plan_ende_before = String(previous["plan-ende"] ?? "");
+      meta.plan_ende_after = String(current["plan-ende"] ?? "");
+    }
+    if (datesChanged && meta.plan_ende_before === void 0) {
+      meta.plan_ende_before = String(previous["plan-ende"] ?? "");
+      meta.plan_ende_after = String(current["plan-ende"] ?? "");
+    }
+    if (!statusChanged && !datesChanged) {
+      return;
+    }
+    if (statusChanged) {
+      const reached = current.status === "erreicht";
+      await this.emit(
+        createActivityEvent({
+          type: "note",
+          origin: "goal-watch",
+          title: reached ? `Goal reached: ${file.basename}` : `Goal status changed: ${file.basename}`,
+          goalPath: file.path,
+          reason: reached ? "goal-reached" : "goal-status-changed",
+          meta: { ...meta }
+        })
+      );
+    }
+    if (datesChanged && !statusChanged) {
+      await this.emit(
+        createActivityEvent({
+          type: "note",
+          origin: "goal-watch",
+          title: `Goal replanned: ${file.basename}`,
+          goalPath: file.path,
+          reason: "goal-replanned",
+          meta: { ...meta }
+        })
+      );
+    }
+  }
+};
+
 // src/main.ts
 var TimelinePlugin = class extends import_obsidian3.Plugin {
+  goalWatcher = null;
   async onload() {
     this.registerView(GOALS_VIEW.type, (leaf) => new GoalsView(leaf));
     this.registerView(ACTIVITY_VIEW.type, (leaf) => new ActivityView(leaf));
@@ -937,8 +1082,15 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       "Open Activity timeline",
       () => this.openView(ACTIVITY_VIEW.type)
     );
+    this.goalWatcher = new GoalWatcher(this.app, async (event) => {
+      await appendActivityEvent(this.app, event);
+      await this.refreshActivityViews();
+    });
+    this.goalWatcher.start();
   }
   onunload() {
+    this.goalWatcher?.stop();
+    this.goalWatcher = null;
     this.app.workspace.detachLeavesOfType(GOALS_VIEW.type);
     this.app.workspace.detachLeavesOfType(ACTIVITY_VIEW.type);
   }

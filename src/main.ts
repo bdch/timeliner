@@ -3,8 +3,11 @@ import { ACTIVITY_VIEW, GOALS_VIEW } from "./views/definitions";
 import { ActivityView } from "./views/activity-view";
 import { GoalsView } from "./views/goals-view";
 import { appendActivityEvent } from "./adapters/activity";
+import { GoalWatcher } from "./adapters/goal-watch";
 
 export default class TimelinePlugin extends Plugin {
+  private goalWatcher: GoalWatcher | null = null;
+
   async onload(): Promise<void> {
     this.registerView(GOALS_VIEW.type, (leaf: WorkspaceLeaf) => new GoalsView(leaf));
     this.registerView(ACTIVITY_VIEW.type, (leaf: WorkspaceLeaf) => new ActivityView(leaf));
@@ -44,9 +47,17 @@ export default class TimelinePlugin extends Plugin {
     this.addRibbonIcon(ACTIVITY_VIEW.icon, "Open Activity timeline", () =>
       this.openView(ACTIVITY_VIEW.type),
     );
+
+    this.goalWatcher = new GoalWatcher(this.app, async (event) => {
+      await appendActivityEvent(this.app, event);
+      await this.refreshActivityViews();
+    });
+    this.goalWatcher.start();
   }
 
   onunload(): void {
+    this.goalWatcher?.stop();
+    this.goalWatcher = null;
     this.app.workspace.detachLeavesOfType(GOALS_VIEW.type);
     this.app.workspace.detachLeavesOfType(ACTIVITY_VIEW.type);
   }

@@ -128,6 +128,17 @@ describe("Lebensziele view in a real vault", () => {
       },
     );
 
+    const activityLog = await browser.executeObsidian(async ({ app }) => {
+      const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+      try {
+        return await app.vault.adapter.read(path);
+      } catch {
+        return "";
+      }
+    });
+    assert.match(activityLog, /goal-status-changed/);
+    assert.match(activityLog, /Ziele\/Beispielziel - Punkt\.md/);
+
     await assertNoCardOverlap();
     await saveScreenshot("goals-view-updated.png");
   });
