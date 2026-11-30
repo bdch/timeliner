@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output and compiler artifacts
+dist/
+build/
+*.js.map
+*.tsbuildinfo
+
+# Caches and tooling
+.eslintcache
+.turbo/
+coverage/
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+
+# Obsidian runtime data, never commit
+data.json
+.obsidian/
+
+# Safety net for a test vault kept inside the repo by mistake
+test-vault/
+
+# main.js is intentionally tracked: Obsidian loads it from the repository.
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.idea/
+.vscode/

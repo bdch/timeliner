@@ -1,0 +1,75 @@
+# CONTEXT.md
+
+Domain language for the Obsidian Timeline Engine. Terms only, no decisions.
+
+## Timeline Engine
+
+Shared rendering and query layer for time-based views. Provides the time axis, zoom levels, filters, rail rendering, lanes, and click-to-insert semantics.
+
+## ItemView
+
+An Obsidian workspace view registered by the plugin. This plugin registers two: Lebensziele View and Activity View.
+
+## Lebensziele View
+
+Primary view. Renders goals as vertical segments on a time axis.
+
+## Goal
+
+A note in `Ziele/` carrying the tags `goal` and `timeline` and the field `showOnTimeline: true`. Represents a planned or achieved life objective.
+
+## Span
+
+A rendered goal interval from `start-date` to `end-date`. Its `kind` is `range` or `point`.
+
+## Status
+
+`geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. Mapped to `gray`, `blue`, `green`, `orange`.
+
+## plan-ende
+
+The original horizon preserved when `end-date` is moved to today on an achieved goal.
+
+## Lane
+
+A parallel track on the rail. Lanes keep overlapping spans visible.
+
+## Activity View
+
+Secondary view. Renders events as dots with cards on the same vertical rail.
+
+## Event
+
+An append-only record of a transition. Has a type, an origin, a timestamp, a title, and an optional `goalPath`.
+
+## origin
+
+The emitter of an event. Values include `core`, `tasks`, `goal-watch`, `clippings`, and `manual`.
+
+## goalPath
+
+The link from an event to the goal note whose frontmatter changed.
+
+## Audit trail
+
+The set of `goal-*` events derived from frontmatter changes. Historical only, never authoritative for current state.
+
+## Source of truth
+
+Frontmatter in `Ziele/*.md` for spans. The append-only event log for history. The two are never mixed.
+
+## projects
+
+A frontmatter link on a task pointing to a goal note. It is the task-to-goal connection. Tasks do not appear as spans.
+
+## Dashboard
+
+An existing vault note that reads goal frontmatter for KPIs. Its contract stays stable.
+
+## Conflict marker
+
+A visual warning shown when a dependent span starts before its prerequisite ends.
+
+## Composer
+
+The dialog opened by clicking the rail. It creates a new goal, task, or note and emits the matching event.
