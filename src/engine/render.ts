@@ -124,6 +124,12 @@ export function createTimeline(
 const LANE_STEP = 16;
 const SPAN_WIDTH = 10;
 const SPAN_LEFT = 5;
+const CARD_GAP = 4;
+
+interface CardPlacement {
+  readonly element: HTMLElement;
+  readonly top: number;
+}
 
 export function createSpanTimeline(
   parent: HTMLElement,
@@ -158,6 +164,8 @@ export function createSpanTimeline(
       return;
     }
 
+    const cards: CardPlacement[] = [];
+
     for (const span of spans) {
       const isPoint = span.kind === "point";
       const laneLeft = SPAN_LEFT + span.lane * LANE_STEP;
@@ -189,7 +197,8 @@ export function createSpanTimeline(
       }
 
       const card = items.createDiv({ cls: "ote-span-card" });
-      card.style.top = `${isPoint ? startTop - 8 : startTop}px`;
+      const cardTop = isPoint ? startTop - 8 : startTop;
+      card.style.top = `${cardTop}px`;
       card.style.left = `${laneLeft + SPAN_WIDTH + 12}px`;
       card.dataset.id = span.id;
       card.createDiv({ cls: "ote-card-title", text: span.title });
@@ -197,12 +206,35 @@ export function createSpanTimeline(
       if (span.subtitle) {
         card.createDiv({ cls: "ote-card-subtitle", text: span.subtitle });
       }
+
+      cards.push({ element: card, top: cardTop });
     }
+
+    placeCards(cards);
   };
 
   setSpans([]);
 
   return { root, setSpans };
+}
+
+function placeCards(cards: CardPlacement[]): void {
+  // A lane only separates the narrow segments. Cards are wider than their
+  // lane, so nearby cards would still overlap. Push cards down until their
+  // measured boxes fit, keeping each segment at its real date.
+  cards.sort((left, right) => left.top - right.top);
+
+  let nextTop = -Infinity;
+
+  for (const card of cards) {
+    const top = Math.max(card.top, nextTop);
+
+    if (top !== card.top) {
+      card.element.style.top = `${top}px`;
+    }
+
+    nextTop = top + card.element.offsetHeight + CARD_GAP;
+  }
 }
 
 function clampRatio(value: number): number {

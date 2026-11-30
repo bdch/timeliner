@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && node esbuild.config.mjs production",
     "test": "npm run build && node --test tests/time-axis.test.mjs tests/query.test.mjs tests/render.test.mjs tests/goals.test.mjs tests/views.test.mjs",
     "test:ui": "npm run build:ui && playwright test",
-    "test:ui:update": "npm run build:ui && playwright test --update-snapshots",
+    "test:ui:update": "npm run build:ui && playwright test --update-snapshots=all",
     "test:e2e": "npm run build && wdio run ./wdio.conf.mts",
     "build:ui": "node tests/visual/build.mjs",
     "typecheck:tests": "tsc -p tsconfig.tests.json",

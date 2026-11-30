@@ -19,7 +19,6 @@ coverage/
 playwright-report/
 test-results/
 tests/visual/dist/
-tests/e2e/screenshots/
 
 # Local environment and secrets
 .env

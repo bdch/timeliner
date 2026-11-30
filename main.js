@@ -95,6 +95,7 @@ function createTimeline(parent, options) {
 var LANE_STEP = 16;
 var SPAN_WIDTH = 10;
 var SPAN_LEFT = 5;
+var CARD_GAP = 4;
 function createSpanTimeline(parent, options) {
   const fromMs = options.from.getTime();
   const rangeMs = Math.max(1, options.to.getTime() - fromMs);
@@ -117,6 +118,7 @@ function createSpanTimeline(parent, options) {
       items.createDiv({ cls: "ote-empty ote-span-empty", text: options.emptyText });
       return;
     }
+    const cards = [];
     for (const span of spans) {
       const isPoint = span.kind === "point";
       const laneLeft = SPAN_LEFT + span.lane * LANE_STEP;
@@ -142,17 +144,31 @@ function createSpanTimeline(parent, options) {
         marker.setAttribute("title", span.plannedLabel ?? "plan-ende");
       }
       const card = items.createDiv({ cls: "ote-span-card" });
-      card.style.top = `${isPoint ? startTop - 8 : startTop}px`;
+      const cardTop = isPoint ? startTop - 8 : startTop;
+      card.style.top = `${cardTop}px`;
       card.style.left = `${laneLeft + SPAN_WIDTH + 12}px`;
       card.dataset.id = span.id;
       card.createDiv({ cls: "ote-card-title", text: span.title });
       if (span.subtitle) {
         card.createDiv({ cls: "ote-card-subtitle", text: span.subtitle });
       }
+      cards.push({ element: card, top: cardTop });
     }
+    placeCards(cards);
   };
   setSpans([]);
   return { root, setSpans };
+}
+function placeCards(cards) {
+  cards.sort((left, right) => left.top - right.top);
+  let nextTop = -Infinity;
+  for (const card of cards) {
+    const top = Math.max(card.top, nextTop);
+    if (top !== card.top) {
+      card.element.style.top = `${top}px`;
+    }
+    nextTop = top + card.element.offsetHeight + CARD_GAP;
+  }
 }
 function clampRatio(value) {
   return Math.min(1, Math.max(0, value));

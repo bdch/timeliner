@@ -33,6 +33,42 @@ async function saveScreenshot(name: string): Promise<void> {
   await browser.saveScreenshot(path.join(screenshotsDir, name));
 }
 
+async function assertNoCardOverlap(): Promise<void> {
+  const boxes = await browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-goals-view"]',
+    );
+
+    if (!view) {
+      return [];
+    }
+
+    return Array.from(view.querySelectorAll(".ote-span-card")).map((card) => {
+      const rect = card.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+      };
+    });
+  });
+
+  for (let first = 0; first < boxes.length; first += 1) {
+    for (let second = first + 1; second < boxes.length; second += 1) {
+      const left = boxes[first]!;
+      const right = boxes[second]!;
+      const overlaps =
+        left.left < right.right &&
+        right.left < left.right &&
+        left.top < right.bottom &&
+        right.top < left.bottom;
+
+      assert.ok(!overlaps, `cards ${first} and ${second} overlap`);
+    }
+  }
+}
+
 describe("Lebensziele view in a real vault", () => {
   beforeEach(async () => {
     await obsidianPage.resetVault();
@@ -54,6 +90,7 @@ describe("Lebensziele view in a real vault", () => {
       "Beispielziel - Auswandern",
     ]);
 
+    await assertNoCardOverlap();
     await saveScreenshot("goals-view.png");
   });
 
@@ -91,6 +128,7 @@ describe("Lebensziele view in a real vault", () => {
       },
     );
 
+    await assertNoCardOverlap();
     await saveScreenshot("goals-view-updated.png");
   });
 });
