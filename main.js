@@ -42,6 +42,130 @@ var ACTIVITY_VIEW = {
 // src/views/activity-view.ts
 var import_obsidian = require("obsidian");
 
+// src/adapters/activity.ts
+var ACTIVITY_TYPES = [
+  "note",
+  "task",
+  "capture",
+  "canvas",
+  "snippet"
+];
+var ACTIVITY_TYPE_LABELS = {
+  note: "Notes",
+  task: "Tasks",
+  capture: "Captures",
+  canvas: "Canvas & snippets",
+  snippet: "Canvas & snippets"
+};
+function activityLogPath(app, pluginFolder = "obisidian-timeline") {
+  return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
+}
+function createActivityEvent(input) {
+  return {
+    id: input.id ?? newId(),
+    timestamp: input.timestamp ?? Date.now(),
+    type: input.type,
+    origin: input.origin,
+    title: input.title,
+    path: input.path,
+    goalPath: input.goalPath,
+    excerpt: input.excerpt,
+    changes: input.changes,
+    reason: input.reason,
+    meta: input.meta
+  };
+}
+function parseActivityEvent(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value;
+  if (typeof record.id !== "string" || !record.id) {
+    return null;
+  }
+  if (typeof record.timestamp !== "number" || !Number.isFinite(record.timestamp)) {
+    return null;
+  }
+  if (typeof record.type !== "string" || !ACTIVITY_TYPES.includes(record.type)) {
+    return null;
+  }
+  if (typeof record.origin !== "string" || typeof record.title !== "string") {
+    return null;
+  }
+  return {
+    id: record.id,
+    timestamp: record.timestamp,
+    type: record.type,
+    origin: record.origin,
+    title: record.title,
+    path: typeof record.path === "string" ? record.path : void 0,
+    goalPath: typeof record.goalPath === "string" ? record.goalPath : void 0,
+    excerpt: typeof record.excerpt === "string" ? record.excerpt : void 0,
+    changes: typeof record.changes === "number" ? record.changes : void 0,
+    reason: typeof record.reason === "string" ? record.reason : void 0,
+    meta: record.meta && typeof record.meta === "object" ? record.meta : void 0
+  };
+}
+async function loadActivityEvents(app, pathOverride) {
+  const path = pathOverride ?? activityLogPath(app);
+  const adapter = app.vault.adapter;
+  let exists = false;
+  try {
+    exists = await adapter.exists(path);
+  } catch {
+    exists = false;
+  }
+  if (!exists) {
+    return [];
+  }
+  let raw = "";
+  try {
+    raw = await adapter.read(path);
+  } catch {
+    return [];
+  }
+  const events = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    try {
+      const parsed = parseActivityEvent(JSON.parse(trimmed));
+      if (parsed) {
+        events.push(parsed);
+      }
+    } catch {
+    }
+  }
+  return events.sort((left, right) => left.timestamp - right.timestamp);
+}
+async function appendActivityEvent(app, input, pathOverride) {
+  const event = createActivityEvent(input);
+  const path = pathOverride ?? activityLogPath(app);
+  const adapter = app.vault.adapter;
+  const directory = path.slice(0, path.lastIndexOf("/"));
+  if (directory && !await safeExists(adapter, directory)) {
+    await adapter.mkdir(directory);
+  }
+  await adapter.append(path, `${JSON.stringify(event)}
+`);
+  return event;
+}
+function newId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+async function safeExists(adapter, path) {
+  try {
+    return await adapter.exists(path);
+  } catch {
+    return false;
+  }
+}
+
 // src/engine/render.ts
 function assignLanes(items) {
   const order = items.map((item, index) => ({
@@ -227,8 +351,149 @@ function zoomLabel(zoom) {
   return zoom.charAt(0).toUpperCase() + zoom.slice(1);
 }
 
+// src/views/activity-render.ts
+function createActivityHeader(parent, displayText, zoom) {
+  const header = parent.createDiv({ cls: "ote-header" });
+  header.createEl("h2", { text: displayText });
+  const zoomEl = header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
+  return zoomEl;
+}
+function activityRows(events, zoom) {
+  return events.map((event) => ({
+    id: event.id,
+    timeLabel: formatEventTime(event.timestamp, zoom),
+    title: event.title,
+    subtitle: subtitleFor(event),
+    kind: "dot",
+    color: activityColor(event.type),
+    lane: 0
+  }));
+}
+function renderHeatmap(parent, events) {
+  parent.empty();
+  parent.createDiv({ cls: "ote-heatmap-title", text: "Last 10 weeks" });
+  const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
+  const end = events.reduce(
+    (max, event) => Math.max(max, event.timestamp),
+    Date.now()
+  );
+  const start = end - 70 * 864e5;
+  const counts = /* @__PURE__ */ new Map();
+  for (const event of events) {
+    if (event.timestamp < start) {
+      continue;
+    }
+    const day = Math.floor((event.timestamp - start) / 864e5);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  const maxCount = Math.max(1, ...counts.values());
+  for (let day = 0; day < 70; day += 1) {
+    const cell = grid.createDiv({ cls: "ote-heat-cell" });
+    const count = counts.get(day) ?? 0;
+    const intensity = count === 0 ? 0 : Math.min(4, Math.ceil(count / maxCount * 4));
+    cell.addClass(`ote-heat-${intensity}`);
+    cell.setAttribute("title", `${count} event${count === 1 ? "" : "s"}`);
+  }
+}
+function renderBars(parent, events) {
+  parent.empty();
+  parent.createDiv({ cls: "ote-bars-title", text: "By type" });
+  const counts = /* @__PURE__ */ new Map();
+  for (const event of events) {
+    const label = ACTIVITY_TYPE_LABELS[event.type];
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const maxCount = Math.max(1, ...counts.values());
+  const labels = ["Notes", "Tasks", "Captures", "Canvas & snippets"];
+  for (const label of labels) {
+    const count = counts.get(label) ?? 0;
+    const row = parent.createDiv({ cls: "ote-bar-row" });
+    row.createSpan({ cls: "ote-bar-label", text: label });
+    row.createSpan({ cls: "ote-bar-count", text: String(count) });
+    const track = row.createDiv({ cls: "ote-bar-track" });
+    const fill = track.createDiv({ cls: "ote-bar-fill" });
+    fill.style.width = `${count / maxCount * 100}%`;
+  }
+}
+function subtitleFor(event) {
+  const parts = [];
+  if (event.path) {
+    parts.push(event.path);
+  }
+  if (event.excerpt) {
+    parts.push(event.excerpt);
+  }
+  return parts.length > 0 ? parts.join(" \xB7 ") : void 0;
+}
+function formatEventTime(timestamp, zoom) {
+  const date = new Date(timestamp);
+  if (zoom === "day") {
+    return new Intl.DateTimeFormat("de-DE", {
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
+  }
+  if (zoom === "week") {
+    return new Intl.DateTimeFormat("de-DE", {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
+  }
+  if (zoom === "month") {
+    return new Intl.DateTimeFormat("de-DE", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat("de-DE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric"
+  }).format(date);
+}
+function activityColor(type) {
+  switch (type) {
+    case "note":
+      return "var(--color-blue)";
+    case "task":
+      return "var(--color-green)";
+    case "capture":
+      return "var(--color-orange)";
+    default:
+      return "var(--text-muted)";
+  }
+}
+
 // src/views/activity-view.ts
+var TYPE_CHIPS = [
+  { label: "All", value: "all" },
+  { label: "Notes", value: "note" },
+  { label: "Tasks", value: "task" },
+  { label: "Captures", value: "capture" },
+  { label: "Canvas & snippets", value: "canvas" }
+];
+var ZOOM_WINDOW_MS = {
+  day: 864e5,
+  week: 7 * 864e5,
+  month: 30 * 864e5,
+  year: 365 * 864e5
+};
 var ActivityView = class extends import_obsidian.ItemView {
+  hostEl = null;
+  timeline = null;
+  zoomEl = null;
+  chipsEl = null;
+  zoomChipsEl = null;
+  folderInput = null;
+  heatmapEl = null;
+  barsEl = null;
+  events = [];
+  selectedChip = "all";
+  folderFilter = "";
+  zoom = ACTIVITY_VIEW.defaultZoom;
   constructor(leaf) {
     super(leaf);
   }
@@ -244,19 +509,113 @@ var ActivityView = class extends import_obsidian.ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-activity-view");
-    const header = this.contentEl.createDiv({ cls: "ote-header" });
-    header.createEl("h2", { text: ACTIVITY_VIEW.displayText });
-    header.createSpan({
-      cls: "ote-zoom",
-      text: zoomLabel(ACTIVITY_VIEW.defaultZoom)
+    this.zoomEl = createActivityHeader(this.contentEl, ACTIVITY_VIEW.displayText, this.zoom);
+    const controls = this.contentEl.createDiv({ cls: "ote-activity-controls" });
+    this.chipsEl = controls.createDiv({ cls: "ote-chips" });
+    this.renderChips();
+    this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
+    this.renderZoomChips();
+    const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
+    folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
+    this.folderInput = folderWrap.createEl("input", {
+      attr: { type: "text", placeholder: "path prefix" }
     });
-    const timeline = createTimeline(this.contentEl, {
+    this.folderInput.addEventListener("input", () => {
+      this.folderFilter = this.folderInput?.value.trim() ?? "";
+      this.refresh();
+    });
+    this.heatmapEl = this.contentEl.createDiv({ cls: "ote-heatmap" });
+    this.barsEl = this.contentEl.createDiv({ cls: "ote-bars" });
+    this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    const timeline = createTimeline(this.hostEl, {
       emptyText: "No activity recorded yet."
     });
-    timeline.setRows([]);
+    this.timeline = timeline;
+    await this.refresh();
   }
   async onClose() {
+    this.hostEl = null;
+    this.timeline = null;
     this.contentEl.empty();
+  }
+  async refresh() {
+    this.events = await loadActivityEvents(this.app);
+    if (this.zoomEl) {
+      this.zoomEl.textContent = zoomLabel(this.zoom);
+    }
+    if (this.chipsEl) {
+      this.renderChips();
+    }
+    if (this.zoomChipsEl) {
+      this.renderZoomChips();
+    }
+    const filtered = this.filteredEvents();
+    const visible = this.zoomedEvents(filtered);
+    if (this.timeline) {
+      this.timeline.setRows(activityRows(visible, this.zoom));
+    }
+    if (this.heatmapEl) {
+      renderHeatmap(this.heatmapEl, filtered);
+    }
+    if (this.barsEl) {
+      renderBars(this.barsEl, filtered);
+    }
+  }
+  filteredEvents() {
+    return this.events.filter((event) => {
+      if (this.selectedChip !== "all" && this.selectedChip !== "canvas" && event.type !== this.selectedChip) {
+        return false;
+      }
+      if (this.selectedChip === "canvas" && event.type !== "canvas" && event.type !== "snippet") {
+        return false;
+      }
+      if (this.folderFilter && !(event.path ?? "").startsWith(this.folderFilter)) {
+        return false;
+      }
+      return true;
+    });
+  }
+  zoomedEvents(events) {
+    if (events.length === 0) {
+      return events;
+    }
+    const newest = events.reduce((max, event) => Math.max(max, event.timestamp), 0);
+    const cutoff = newest - ZOOM_WINDOW_MS[this.zoom];
+    return events.filter((event) => event.timestamp >= cutoff);
+  }
+  renderChips() {
+    if (!this.chipsEl) {
+      return;
+    }
+    this.chipsEl.empty();
+    for (const chip of TYPE_CHIPS) {
+      const button = this.chipsEl.createDiv({ cls: "ote-chip" });
+      button.setText(chip.label);
+      if (chip.value === this.selectedChip) {
+        button.addClass("is-active");
+      }
+      button.addEventListener("click", () => {
+        this.selectedChip = chip.value;
+        this.refresh();
+      });
+    }
+  }
+  renderZoomChips() {
+    if (!this.zoomChipsEl) {
+      return;
+    }
+    this.zoomChipsEl.empty();
+    for (const zoom of ["day", "week", "month", "year"]) {
+      const button = this.zoomChipsEl.createDiv({ cls: "ote-chip" });
+      button.setText(zoom.charAt(0).toUpperCase() + zoom.slice(1));
+      if (zoom === this.zoom) {
+        button.addClass("is-active");
+      }
+      button.addEventListener("click", () => {
+        this.zoom = zoom;
+        this.refresh();
+      });
+    }
   }
 };
 
@@ -554,6 +913,20 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       name: "Open Activity timeline",
       callback: () => this.openView(ACTIVITY_VIEW.type)
     });
+    this.addCommand({
+      id: "refresh-activity-timeline",
+      name: "Refresh Activity timeline",
+      callback: () => {
+        void this.refreshActivityViews();
+      }
+    });
+    this.addCommand({
+      id: "log-sample-activity-event",
+      name: "Log sample activity event",
+      callback: () => {
+        void this.logSampleActivity();
+      }
+    });
     this.addRibbonIcon(
       GOALS_VIEW.icon,
       "Open Lebensziele timeline",
@@ -574,5 +947,47 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
     const leaf = existing ?? this.app.workspace.getLeaf(true);
     await leaf.setViewState({ type, active: true });
     await this.app.workspace.revealLeaf(leaf);
+  }
+  async refreshActivityViews() {
+    for (const leaf of this.app.workspace.getLeavesOfType(ACTIVITY_VIEW.type)) {
+      const view = leaf.view;
+      if (view instanceof ActivityView) {
+        await view.refresh();
+      }
+    }
+  }
+  async logSampleActivity() {
+    const samples = [
+      {
+        type: "note",
+        origin: "core",
+        title: "Created note: Lebensziele",
+        path: "Ziele/Beispielziel - Studium.md",
+        excerpt: "New goal note."
+      },
+      {
+        type: "task",
+        origin: "tasks",
+        title: "Task completed",
+        path: "TaskNotes/Tasks/Beispieltask.md"
+      },
+      {
+        type: "capture",
+        origin: "clippings",
+        title: "Captured article",
+        path: "Clippings/Example.md",
+        excerpt: "Saved for later."
+      },
+      {
+        type: "canvas",
+        origin: "core",
+        title: "Updated canvas",
+        path: "Media/Map.canvas"
+      }
+    ];
+    for (const sample of samples) {
+      await appendActivityEvent(this.app, sample);
+    }
+    await this.refreshActivityViews();
   }
 };

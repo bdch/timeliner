@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  activityLogPath,
+  appendActivityEvent,
+  createActivityEvent,
+  filterActivityEvents,
+  loadActivityEvents,
+  parseActivityEvent,
+} from "../src/adapters/activity.ts";
+
+function makeApp() {
+  const files = new Map();
+  const dirs = new Set();
+
+  return {
+    vault: {
+      configDir: ".obsidian",
+      adapter: {
+        async exists(path) {
+          return files.has(path) || dirs.has(path);
+        },
+        async read(path) {
+          if (!files.has(path)) {
+            throw new Error("ENOENT");
+          }
+          return files.get(path);
+        },
+        async mkdir(path) {
+          dirs.add(path);
+        },
+        async append(path, data) {
+          files.set(path, (files.get(path) ?? "") + data);
+        },
+      },
+    },
+  };
+}
+
+test("creates an event with a stable id and timestamp", () => {
+  const event = createActivityEvent({
+    type: "note",
+    origin: "core",
+    title: "Created note",
+  });
+
+  assert.ok(event.id);
+  assert.equal(event.type, "note");
+  assert.equal(event.title, "Created note");
+  assert.ok(Number.isFinite(event.timestamp));
+});
+
+test("parses valid events and rejects invalid ones", () => {
+  const valid = parseActivityEvent({
+    id: "a1",
+    timestamp: 1000,
+    type: "task",
+    origin: "tasks",
+    title: "Done",
+    path: "TaskNotes/Tasks/x.md",
+  });
+
+  assert.ok(valid);
+  assert.equal(valid?.type, "task");
+  assert.equal(parseActivityEvent({ id: "x", timestamp: 1, type: "nope", origin: "o", title: "t" }), null);
+  assert.equal(parseActivityEvent({ id: "x", timestamp: "bad", type: "note", origin: "o", title: "t" }), null);
+  assert.equal(parseActivityEvent(null), null);
+});
+
+test("loads and sorts events, skipping malformed lines", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "b", timestamp: 20, type: "note", origin: "core", title: "B" })}\n`,
+  );
+  await app.vault.adapter.append(path, "not json\n");
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "a", timestamp: 10, type: "task", origin: "tasks", title: "A" })}\n`,
+  );
+
+  const events = await loadActivityEvents(app, path);
+  assert.deepEqual(
+    events.map((event) => event.id),
+    ["a", "b"],
+  );
+});
+
+test("appends an event and creates the directory", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  const event = await appendActivityEvent(
+    app,
+    { type: "capture", origin: "clippings", title: "Captured" },
+    path,
+  );
+
+  assert.ok(event.id);
+  const raw = await app.vault.adapter.read(path);
+  assert.match(raw, /"type":"capture"/);
+});
+
+test("filters combine type and folder with AND semantics", () => {
+  const events = [
+    { id: "1", timestamp: 1, type: "note", origin: "core", title: "N1", path: "Notes/A.md" },
+    { id: "2", timestamp: 2, type: "task", origin: "tasks", title: "T1", path: "TaskNotes/Tasks/x.md" },
+    { id: "3", timestamp: 3, type: "note", origin: "core", title: "N2", path: "TaskNotes/Tasks/y.md" },
+  ];
+
+  const result = filterActivityEvents(events, "note", "TaskNotes");
+  assert.deepEqual(result.map((event) => event.id), ["3"]);
+});
+
+test("activityLogPath uses the config dir", () => {
+  const app = makeApp();
+  assert.equal(
+    activityLogPath(app),
+    ".obsidian/plugins/obisidian-timeline/activity-log.jsonl",
+  );
+});

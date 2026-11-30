@@ -2,6 +2,7 @@ import { Plugin, WorkspaceLeaf } from "obsidian";
 import { ACTIVITY_VIEW, GOALS_VIEW } from "./views/definitions";
 import { ActivityView } from "./views/activity-view";
 import { GoalsView } from "./views/goals-view";
+import { appendActivityEvent } from "./adapters/activity";
 
 export default class TimelinePlugin extends Plugin {
   async onload(): Promise<void> {
@@ -18,6 +19,22 @@ export default class TimelinePlugin extends Plugin {
       id: "open-activity-timeline",
       name: "Open Activity timeline",
       callback: () => this.openView(ACTIVITY_VIEW.type),
+    });
+
+    this.addCommand({
+      id: "refresh-activity-timeline",
+      name: "Refresh Activity timeline",
+      callback: () => {
+        void this.refreshActivityViews();
+      },
+    });
+
+    this.addCommand({
+      id: "log-sample-activity-event",
+      name: "Log sample activity event",
+      callback: () => {
+        void this.logSampleActivity();
+      },
     });
 
     this.addRibbonIcon(GOALS_VIEW.icon, "Open Lebensziele timeline", () =>
@@ -39,5 +56,52 @@ export default class TimelinePlugin extends Plugin {
     const leaf = existing ?? this.app.workspace.getLeaf(true);
     await leaf.setViewState({ type, active: true });
     await this.app.workspace.revealLeaf(leaf);
+  }
+
+  private async refreshActivityViews(): Promise<void> {
+    for (const leaf of this.app.workspace.getLeavesOfType(ACTIVITY_VIEW.type)) {
+      const view = leaf.view;
+
+      if (view instanceof ActivityView) {
+        await view.refresh();
+      }
+    }
+  }
+
+  private async logSampleActivity(): Promise<void> {
+    const samples = [
+      {
+        type: "note" as const,
+        origin: "core",
+        title: "Created note: Lebensziele",
+        path: "Ziele/Beispielziel - Studium.md",
+        excerpt: "New goal note.",
+      },
+      {
+        type: "task" as const,
+        origin: "tasks",
+        title: "Task completed",
+        path: "TaskNotes/Tasks/Beispieltask.md",
+      },
+      {
+        type: "capture" as const,
+        origin: "clippings",
+        title: "Captured article",
+        path: "Clippings/Example.md",
+        excerpt: "Saved for later.",
+      },
+      {
+        type: "canvas" as const,
+        origin: "core",
+        title: "Updated canvas",
+        path: "Media/Map.canvas",
+      },
+    ];
+
+    for (const sample of samples) {
+      await appendActivityEvent(this.app, sample);
+    }
+
+    await this.refreshActivityViews();
   }
 }
