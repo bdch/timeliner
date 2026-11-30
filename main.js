@@ -29,16 +29,58 @@ var import_obsidian3 = require("obsidian");
 var GOALS_VIEW = {
   type: "ote-goals-view",
   displayText: "Lebensziele",
-  icon: "target"
+  icon: "target",
+  defaultZoom: "year"
 };
 var ACTIVITY_VIEW = {
   type: "ote-activity-view",
   displayText: "Activity",
-  icon: "activity"
+  icon: "activity",
+  defaultZoom: "week"
 };
 
 // src/views/activity-view.ts
 var import_obsidian = require("obsidian");
+
+// src/engine/render.ts
+function createTimeline(parent, options) {
+  const root = parent.createDiv({ cls: "ote-timeline" });
+  const rowsEl = root.createDiv({ cls: "ote-rows" });
+  rowsEl.setAttribute("role", "list");
+  const setRows = (rows) => {
+    rowsEl.empty();
+    if (rows.length === 0) {
+      rowsEl.createDiv({ cls: "ote-empty", text: options.emptyText });
+      return;
+    }
+    for (const row of rows) {
+      const rowEl = rowsEl.createDiv({ cls: "ote-row" });
+      rowEl.setAttribute("role", "listitem");
+      rowEl.dataset.id = row.id;
+      rowEl.createDiv({ cls: "ote-row-time", text: row.timeLabel });
+      const marker = rowEl.createDiv({ cls: "ote-row-marker" });
+      marker.addClass(row.kind === "segment" ? "is-segment" : "is-dot");
+      marker.style.setProperty("--ote-lane", String(row.lane ?? 0));
+      if (row.color) {
+        marker.style.setProperty("--ote-color", row.color);
+      }
+      const card = rowEl.createDiv({ cls: "ote-card" });
+      card.createDiv({ cls: "ote-card-title", text: row.title });
+      if (row.subtitle) {
+        card.createDiv({ cls: "ote-card-subtitle", text: row.subtitle });
+      }
+    }
+  };
+  setRows([]);
+  return { root, setRows };
+}
+
+// src/engine/time-axis.ts
+function zoomLabel(zoom) {
+  return zoom.charAt(0).toUpperCase() + zoom.slice(1);
+}
+
+// src/views/activity-view.ts
 var ActivityView = class extends import_obsidian.ItemView {
   constructor(leaf) {
     super(leaf);
@@ -55,11 +97,16 @@ var ActivityView = class extends import_obsidian.ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-activity-view");
-    this.contentEl.createEl("h2", { text: ACTIVITY_VIEW.displayText });
-    this.contentEl.createEl("p", {
-      text: "Activity events render here.",
-      cls: "ote-placeholder"
+    const header = this.contentEl.createDiv({ cls: "ote-header" });
+    header.createEl("h2", { text: ACTIVITY_VIEW.displayText });
+    header.createSpan({
+      cls: "ote-zoom",
+      text: zoomLabel(ACTIVITY_VIEW.defaultZoom)
     });
+    const timeline = createTimeline(this.contentEl, {
+      emptyText: "No activity recorded yet."
+    });
+    timeline.setRows([]);
   }
   async onClose() {
     this.contentEl.empty();
@@ -84,11 +131,16 @@ var GoalsView = class extends import_obsidian2.ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-goals-view");
-    this.contentEl.createEl("h2", { text: GOALS_VIEW.displayText });
-    this.contentEl.createEl("p", {
-      text: "Goal spans render here.",
-      cls: "ote-placeholder"
+    const header = this.contentEl.createDiv({ cls: "ote-header" });
+    header.createEl("h2", { text: GOALS_VIEW.displayText });
+    header.createSpan({
+      cls: "ote-zoom",
+      text: zoomLabel(GOALS_VIEW.defaultZoom)
     });
+    const timeline = createTimeline(this.contentEl, {
+      emptyText: "No goals on the timeline yet."
+    });
+    timeline.setRows([]);
   }
   async onClose() {
     this.contentEl.empty();

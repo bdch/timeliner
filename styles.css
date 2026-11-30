@@ -2,8 +2,103 @@
 
 .ote-view {
   padding: 16px;
+  overflow-y: auto;
 }
 
-.ote-placeholder {
+.ote-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ote-header h2 {
+  margin: 0;
+}
+
+.ote-zoom {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ote-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.ote-row {
+  display: grid;
+  grid-template-columns: 72px 32px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+
+.ote-row-time {
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ote-row-marker {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 32px;
+  height: 100%;
+}
+
+.ote-row-marker::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--background-modifier-border);
+}
+
+.ote-row-marker::after {
+  content: "";
+  position: relative;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--ote-color, var(--text-muted));
+  box-shadow: 0 0 0 3px var(--background-primary);
+  transform: translateX(calc(var(--ote-lane, 0) * 12px));
+}
+
+.ote-row-marker.is-segment::after {
+  width: 6px;
+  min-height: 24px;
+  height: 100%;
+  margin-top: 0;
+  border-radius: 3px;
+}
+
+.ote-card {
+  padding: 4px 0 16px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ote-card-title {
+  font-weight: 500;
+}
+
+.ote-card-subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.ote-empty {
+  padding: 8px 0;
   color: var(--text-muted);
 }

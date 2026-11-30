@@ -14,6 +14,22 @@ test("defines two distinct views", () => {
     VIEW_DEFINITIONS.map((view) => view.displayText),
     ["Lebensziele", "Activity"],
   );
+  assert.deepEqual(
+    VIEW_DEFINITIONS.map((view) => view.defaultZoom),
+    ["year", "week"],
+  );
+});
+
+test("both views consume the shared engine", async () => {
+  for (const file of ["goals-view.ts", "activity-view.ts"]) {
+    const source = await readFile(
+      new URL(`../src/views/${file}`, import.meta.url),
+      "utf8",
+    );
+
+    assert.match(source, /from "\.\.\/engine\/render"/);
+    assert.match(source, /from "\.\.\/engine\/time-axis"/);
+  }
 });
 
 test("bundle registers both views", async () => {
