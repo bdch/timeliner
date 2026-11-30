@@ -1,3 +1,5 @@
+import type { TimeBucket } from "./time-axis";
+
 export interface TimeRange {
   readonly start: Date;
   readonly end: Date;
@@ -20,6 +22,32 @@ export interface TimelineOptions {
 export interface TimelineHandle {
   readonly root: HTMLElement;
   setRows(rows: readonly TimelineRow[]): void;
+}
+
+export interface TimelineSpanRow {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly start: Date;
+  readonly end: Date;
+  readonly kind: "range" | "point";
+  readonly color?: string;
+  readonly lane: number;
+  readonly plannedEnd?: Date;
+  readonly plannedLabel?: string;
+}
+
+export interface SpanTimelineOptions {
+  readonly from: Date;
+  readonly to: Date;
+  readonly axis: readonly TimeBucket[];
+  readonly height: number;
+  readonly emptyText: string;
+}
+
+export interface SpanTimelineHandle {
+  readonly root: HTMLElement;
+  setSpans(spans: readonly TimelineSpanRow[]): void;
 }
 
 export function assignLanes(items: readonly TimeRange[]): number[] {
@@ -91,4 +119,92 @@ export function createTimeline(
   setRows([]);
 
   return { root, setRows };
+}
+
+const LANE_STEP = 16;
+const SPAN_WIDTH = 10;
+const SPAN_LEFT = 5;
+
+export function createSpanTimeline(
+  parent: HTMLElement,
+  options: SpanTimelineOptions,
+): SpanTimelineHandle {
+  const fromMs = options.from.getTime();
+  const rangeMs = Math.max(1, options.to.getTime() - fromMs);
+  const height = Math.max(0, options.height);
+
+  const topOf = (date: Date): number =>
+    clampRatio((date.getTime() - fromMs) / rangeMs) * height;
+
+  const root = parent.createDiv({ cls: "ote-span-timeline" });
+  const gutter = root.createDiv({ cls: "ote-span-gutter" });
+  gutter.style.height = `${height}px`;
+
+  for (const bucket of options.axis) {
+    const label = gutter.createDiv({ cls: "ote-axis-label", text: bucket.label });
+    label.style.top = `${topOf(bucket.start)}px`;
+  }
+
+  const body = root.createDiv({ cls: "ote-span-body" });
+  body.style.height = `${height}px`;
+  body.createDiv({ cls: "ote-span-rail" });
+  const items = body.createDiv({ cls: "ote-span-items" });
+
+  const setSpans = (spans: readonly TimelineSpanRow[]): void => {
+    items.empty();
+
+    if (spans.length === 0) {
+      items.createDiv({ cls: "ote-empty ote-span-empty", text: options.emptyText });
+      return;
+    }
+
+    for (const span of spans) {
+      const isPoint = span.kind === "point";
+      const laneLeft = SPAN_LEFT + span.lane * LANE_STEP;
+      const startTop = topOf(span.start);
+      const endTop = topOf(span.end);
+      const segmentTop = isPoint ? startTop - SPAN_WIDTH / 2 : startTop;
+      const segmentHeight = isPoint
+        ? SPAN_WIDTH
+        : Math.max(SPAN_WIDTH, endTop - startTop);
+
+      const segment = items.createDiv({ cls: "ote-span" });
+      segment.addClass(isPoint ? "is-point" : "is-range");
+      segment.style.top = `${segmentTop}px`;
+      segment.style.height = `${segmentHeight}px`;
+      segment.style.left = `${laneLeft}px`;
+      segment.setAttribute("aria-label", span.title);
+      segment.setAttribute("title", span.title);
+
+      if (span.color) {
+        segment.style.setProperty("--ote-color", span.color);
+      }
+
+      if (span.plannedEnd) {
+        const marker = items.createDiv({ cls: "ote-plan-marker" });
+        marker.style.top = `${topOf(span.plannedEnd)}px`;
+        marker.style.left = `${laneLeft - 3}px`;
+        marker.setAttribute("aria-label", span.plannedLabel ?? "plan-ende");
+        marker.setAttribute("title", span.plannedLabel ?? "plan-ende");
+      }
+
+      const card = items.createDiv({ cls: "ote-span-card" });
+      card.style.top = `${isPoint ? startTop - 8 : startTop}px`;
+      card.style.left = `${laneLeft + SPAN_WIDTH + 12}px`;
+      card.dataset.id = span.id;
+      card.createDiv({ cls: "ote-card-title", text: span.title });
+
+      if (span.subtitle) {
+        card.createDiv({ cls: "ote-card-subtitle", text: span.subtitle });
+      }
+    }
+  };
+
+  setSpans([]);
+
+  return { root, setSpans };
+}
+
+function clampRatio(value: number): number {
+  return Math.min(1, Math.max(0, value));
 }

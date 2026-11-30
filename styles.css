@@ -102,3 +102,76 @@
   padding: 8px 0;
   color: var(--text-muted);
 }
+
+.ote-span-timeline {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 16px 0;
+}
+
+.ote-span-gutter {
+  position: relative;
+}
+
+.ote-axis-label {
+  position: absolute;
+  right: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.ote-span-body {
+  position: relative;
+}
+
+.ote-span-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 9px;
+  width: 2px;
+  background: var(--background-modifier-border);
+}
+
+.ote-span-items {
+  position: absolute;
+  inset: 0;
+}
+
+.ote-span {
+  position: absolute;
+  width: 10px;
+  background: var(--ote-color, var(--text-muted));
+  border-radius: 5px;
+}
+
+.ote-span.is-point {
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--background-primary);
+}
+
+.ote-span:hover {
+  filter: brightness(1.15);
+}
+
+.ote-plan-marker {
+  position: absolute;
+  width: 16px;
+  border-top: 2px dashed var(--text-faint);
+}
+
+.ote-span-card {
+  position: absolute;
+  max-width: calc(100% - 48px);
+  padding-right: 16px;
+}
+
+.ote-span-empty {
+  position: absolute;
+  top: 8px;
+  left: 24px;
+}

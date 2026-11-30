@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
-    "test": "npm run build && node --test tests/time-axis.test.mjs tests/query.test.mjs tests/render.test.mjs tests/views.test.mjs",
+    "test": "npm run build && node --test tests/time-axis.test.mjs tests/query.test.mjs tests/render.test.mjs tests/goals.test.mjs tests/views.test.mjs",
     "lint": "tsc --noEmit"
   },
   "license": "MIT",
