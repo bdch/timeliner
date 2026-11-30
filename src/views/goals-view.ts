@@ -1,12 +1,18 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
 import { isGoalPath, loadGoalSpans } from "../adapters/goals";
+import { loadActivityEvents, type ActivityEvent } from "../adapters/activity";
+import { zoomLabel } from "../engine/time-axis";
 import { GOALS_VIEW } from "./definitions";
 import { createGoalsHeader, renderGoals } from "./goals-render";
+import { createTimeline } from "../engine/render";
+import type TimelinePlugin from "../main";
 
 export class GoalsView extends ItemView {
   private hostEl: HTMLElement | null = null;
+  private eventsEl: HTMLElement | null = null;
+  private toggleEl: HTMLElement | null = null;
 
-  constructor(leaf: WorkspaceLeaf) {
+  constructor(leaf: WorkspaceLeaf, private readonly plugin: TimelinePlugin) {
     super(leaf);
   }
 
@@ -26,13 +32,23 @@ export class GoalsView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-goals-view");
 
-    createGoalsHeader(
-      this.contentEl,
-      GOALS_VIEW.displayText,
-      GOALS_VIEW.defaultZoom,
-    );
+    const header = this.contentEl.createDiv({ cls: "ote-header" });
+    header.createEl("h2", { text: GOALS_VIEW.displayText });
+    header.createSpan({
+      cls: "ote-zoom",
+      text: zoomLabel(GOALS_VIEW.defaultZoom),
+    });
+
+    this.toggleEl = header.createEl("button", {
+      cls: "ote-toggle",
+      text: this.toggleLabel(),
+    });
+    this.toggleEl.addEventListener("click", () => {
+      void this.toggleEvents();
+    });
 
     this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    this.eventsEl = this.contentEl.createDiv({ cls: "ote-events-host" });
 
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
@@ -60,19 +76,101 @@ export class GoalsView extends ItemView {
       }),
     );
 
-    this.refresh();
+    await this.refresh();
   }
 
   async onClose(): Promise<void> {
     this.hostEl = null;
+    this.eventsEl = null;
+    this.toggleEl = null;
     this.contentEl.empty();
   }
 
-  private refresh(): void {
-    if (!this.hostEl) {
+  async refresh(): Promise<void> {
+    if (!this.hostEl || !this.eventsEl) {
       return;
     }
 
-    renderGoals(this.hostEl, loadGoalSpans(this.app), GOALS_VIEW.defaultZoom);
+    this.hostEl.empty();
+    this.eventsEl.empty();
+
+    const spans = loadGoalSpans(this.app);
+    const zoom = GOALS_VIEW.defaultZoom;
+
+    const eventsByGoal = this.plugin.getShowEvents()
+      ? await this.loadEventsByGoal(spans)
+      : undefined;
+
+    renderGoals(this.hostEl, spans, zoom, eventsByGoal);
+
+    if (this.toggleEl) {
+      this.toggleEl.setText(this.toggleLabel());
+    }
+
+    if (this.plugin.getShowEvents()) {
+      await this.renderEvents(spans);
+    }
+  }
+
+  private async toggleEvents(): Promise<void> {
+    await this.plugin.setShowEvents(!this.plugin.getShowEvents());
+    await this.refresh();
+  }
+
+  private toggleLabel(): string {
+    return this.plugin.getShowEvents() ? "Events: on" : "Events: off";
+  }
+
+  private async loadEventsByGoal(
+    spans: ReturnType<typeof loadGoalSpans>,
+  ): Promise<Map<string, ActivityEvent[]>> {
+    const events = await loadActivityEvents(this.app);
+    const goalPaths = new Set(spans.map((span) => span.path));
+    const map = new Map<string, ActivityEvent[]>();
+
+    for (const event of events) {
+      if (!event.goalPath || !goalPaths.has(event.goalPath)) {
+        continue;
+      }
+
+      const list = map.get(event.goalPath) ?? [];
+      list.push(event);
+      map.set(event.goalPath, list);
+    }
+
+    return map;
+  }
+
+  private async renderEvents(spans: ReturnType<typeof loadGoalSpans>): Promise<void> {
+    if (!this.eventsEl) {
+      return;
+    }
+
+    const allEvents = await loadActivityEvents(this.app);
+    const goalPaths = new Set(spans.map((span) => span.path));
+    const goalEvents = allEvents
+      .filter((event) => event.goalPath && goalPaths.has(event.goalPath))
+      .sort((left, right) => left.timestamp - right.timestamp);
+
+    const timeline = createTimeline(this.eventsEl, {
+      emptyText: "No goal events yet.",
+    });
+
+    timeline.setRows(
+      goalEvents.map((event) => ({
+        id: event.id,
+        timeLabel: new Intl.DateTimeFormat("de-DE", {
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(event.timestamp)),
+        title: event.title,
+        subtitle: event.excerpt ?? event.path,
+        kind: "dot",
+        color: "var(--text-muted)",
+        lane: 0,
+      })),
+    );
   }
 }

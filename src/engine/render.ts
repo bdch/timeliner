@@ -28,6 +28,7 @@ export interface TimelineSpanRow {
   readonly id: string;
   readonly title: string;
   readonly subtitle?: string;
+  readonly tooltip?: string;
   readonly start: Date;
   readonly end: Date;
   readonly kind: "range" | "point";
@@ -182,7 +183,7 @@ export function createSpanTimeline(
       segment.style.height = `${segmentHeight}px`;
       segment.style.left = `${laneLeft}px`;
       segment.setAttribute("aria-label", span.title);
-      segment.setAttribute("title", span.title);
+      segment.setAttribute("title", span.tooltip ?? span.title);
 
       if (span.color) {
         segment.style.setProperty("--ote-color", span.color);

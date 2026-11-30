@@ -1,15 +1,24 @@
-import { Plugin, WorkspaceLeaf } from "obsidian";
+import { Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
 import { ACTIVITY_VIEW, GOALS_VIEW } from "./views/definitions";
 import { ActivityView } from "./views/activity-view";
 import { GoalsView } from "./views/goals-view";
 import { appendActivityEvent } from "./adapters/activity";
 import { GoalWatcher } from "./adapters/goal-watch";
 
+export interface TimelineSettings {
+  showEvents: boolean;
+}
+
+const DEFAULT_SETTINGS: TimelineSettings = { showEvents: false };
+
 export default class TimelinePlugin extends Plugin {
+  settings: TimelineSettings = { ...DEFAULT_SETTINGS };
   private goalWatcher: GoalWatcher | null = null;
 
   async onload(): Promise<void> {
-    this.registerView(GOALS_VIEW.type, (leaf: WorkspaceLeaf) => new GoalsView(leaf));
+    await this.loadSettings();
+
+    this.registerView(GOALS_VIEW.type, (leaf: WorkspaceLeaf) => new GoalsView(leaf, this));
     this.registerView(ACTIVITY_VIEW.type, (leaf: WorkspaceLeaf) => new ActivityView(leaf));
 
     this.addCommand({
@@ -53,6 +62,32 @@ export default class TimelinePlugin extends Plugin {
       await this.refreshActivityViews();
     });
     this.goalWatcher.start();
+
+    this.addSettingTab(new TimelineSettingTab(this.app, this));
+  }
+
+  getShowEvents(): boolean {
+    return this.settings.showEvents;
+  }
+
+  async setShowEvents(value: boolean): Promise<void> {
+    this.settings.showEvents = value;
+    await this.saveData(this.settings);
+    await this.refreshGoalViews();
+  }
+
+  private async refreshGoalViews(): Promise<void> {
+    for (const leaf of this.app.workspace.getLeavesOfType(GOALS_VIEW.type)) {
+      const view = leaf.view;
+      if (view instanceof GoalsView) {
+        await view.refresh();
+      }
+    }
+  }
+
+  private async loadSettings(): Promise<void> {
+    const data = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
   }
 
   onunload(): void {
@@ -114,5 +149,27 @@ export default class TimelinePlugin extends Plugin {
     }
 
     await this.refreshActivityViews();
+  }
+}
+
+class TimelineSettingTab extends PluginSettingTab {
+  constructor(app: any, private readonly plugin: TimelinePlugin) {
+    super(app, plugin);
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    new Setting(containerEl)
+      .setName("Show event lane in Lebensziele")
+      .setDesc("Render goal-related events as points below the spans.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.getShowEvents())
+          .onChange(async (value) => {
+            await this.plugin.setShowEvents(value);
+          }),
+      );
   }
 }

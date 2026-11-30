@@ -256,7 +256,7 @@ function createSpanTimeline(parent, options) {
       segment.style.height = `${segmentHeight}px`;
       segment.style.left = `${laneLeft}px`;
       segment.setAttribute("aria-label", span.title);
-      segment.setAttribute("title", span.title);
+      segment.setAttribute("title", span.tooltip ?? span.title);
       if (span.color) {
         segment.style.setProperty("--ote-color", span.color);
       }
@@ -775,12 +775,7 @@ var COLOR_VALUES = {
   green: "var(--color-green)",
   orange: "var(--color-orange)"
 };
-function createGoalsHeader(parent, displayText, zoom) {
-  const header = parent.createDiv({ cls: "ote-header" });
-  header.createEl("h2", { text: displayText });
-  header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
-}
-function renderGoals(parent, spans, zoom) {
+function renderGoals(parent, spans, zoom, eventsByGoal) {
   parent.empty();
   const { from, to } = goalWindow(spans, zoom);
   const axis = generateBuckets(from, to, zoom);
@@ -793,14 +788,21 @@ function renderGoals(parent, spans, zoom) {
     emptyText: "No goals on the timeline yet."
   });
   const lanes = assignLanes(spans);
-  timeline.setSpans(spans.map((span, index) => toRow(span, lanes[index] ?? 0)));
+  timeline.setSpans(
+    spans.map(
+      (span, index) => toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path))
+    )
+  );
 }
-function toRow(span, lane) {
+function toRow(span, lane, events) {
   const dates = span.kind === "point" ? formatBucketLabel(span.start, "month") : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
+  const tooltip = events && events.length > 0 ? `${span.title}
+${events.map((event) => event.title).join("\n")}` : span.title;
   return {
     id: span.path,
     title: span.title,
     subtitle: `${dates} \xB7 ${span.status}`,
+    tooltip,
     start: span.start,
     end: span.end,
     kind: span.kind,
@@ -840,10 +842,13 @@ function goalWindow(spans, zoom) {
 
 // src/views/goals-view.ts
 var GoalsView = class extends import_obsidian2.ItemView {
-  hostEl = null;
-  constructor(leaf) {
+  constructor(leaf, plugin) {
     super(leaf);
+    this.plugin = plugin;
   }
+  hostEl = null;
+  eventsEl = null;
+  toggleEl = null;
   getViewType() {
     return GOALS_VIEW.type;
   }
@@ -856,12 +861,21 @@ var GoalsView = class extends import_obsidian2.ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-goals-view");
-    createGoalsHeader(
-      this.contentEl,
-      GOALS_VIEW.displayText,
-      GOALS_VIEW.defaultZoom
-    );
+    const header = this.contentEl.createDiv({ cls: "ote-header" });
+    header.createEl("h2", { text: GOALS_VIEW.displayText });
+    header.createSpan({
+      cls: "ote-zoom",
+      text: zoomLabel(GOALS_VIEW.defaultZoom)
+    });
+    this.toggleEl = header.createEl("button", {
+      cls: "ote-toggle",
+      text: this.toggleLabel()
+    });
+    this.toggleEl.addEventListener("click", () => {
+      void this.toggleEvents();
+    });
     this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    this.eventsEl = this.contentEl.createDiv({ cls: "ote-events-host" });
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
         if (isGoalPath(file.path)) {
@@ -884,17 +898,78 @@ var GoalsView = class extends import_obsidian2.ItemView {
         }
       })
     );
-    this.refresh();
+    await this.refresh();
   }
   async onClose() {
     this.hostEl = null;
+    this.eventsEl = null;
+    this.toggleEl = null;
     this.contentEl.empty();
   }
-  refresh() {
-    if (!this.hostEl) {
+  async refresh() {
+    if (!this.hostEl || !this.eventsEl) {
       return;
     }
-    renderGoals(this.hostEl, loadGoalSpans(this.app), GOALS_VIEW.defaultZoom);
+    this.hostEl.empty();
+    this.eventsEl.empty();
+    const spans = loadGoalSpans(this.app);
+    const zoom = GOALS_VIEW.defaultZoom;
+    const eventsByGoal = this.plugin.getShowEvents() ? await this.loadEventsByGoal(spans) : void 0;
+    renderGoals(this.hostEl, spans, zoom, eventsByGoal);
+    if (this.toggleEl) {
+      this.toggleEl.setText(this.toggleLabel());
+    }
+    if (this.plugin.getShowEvents()) {
+      await this.renderEvents(spans);
+    }
+  }
+  async toggleEvents() {
+    await this.plugin.setShowEvents(!this.plugin.getShowEvents());
+    await this.refresh();
+  }
+  toggleLabel() {
+    return this.plugin.getShowEvents() ? "Events: on" : "Events: off";
+  }
+  async loadEventsByGoal(spans) {
+    const events = await loadActivityEvents(this.app);
+    const goalPaths = new Set(spans.map((span) => span.path));
+    const map = /* @__PURE__ */ new Map();
+    for (const event of events) {
+      if (!event.goalPath || !goalPaths.has(event.goalPath)) {
+        continue;
+      }
+      const list = map.get(event.goalPath) ?? [];
+      list.push(event);
+      map.set(event.goalPath, list);
+    }
+    return map;
+  }
+  async renderEvents(spans) {
+    if (!this.eventsEl) {
+      return;
+    }
+    const allEvents = await loadActivityEvents(this.app);
+    const goalPaths = new Set(spans.map((span) => span.path));
+    const goalEvents = allEvents.filter((event) => event.goalPath && goalPaths.has(event.goalPath)).sort((left, right) => left.timestamp - right.timestamp);
+    const timeline = createTimeline(this.eventsEl, {
+      emptyText: "No goal events yet."
+    });
+    timeline.setRows(
+      goalEvents.map((event) => ({
+        id: event.id,
+        timeLabel: new Intl.DateTimeFormat("de-DE", {
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        }).format(new Date(event.timestamp)),
+        title: event.title,
+        subtitle: event.excerpt ?? event.path,
+        kind: "dot",
+        color: "var(--text-muted)",
+        lane: 0
+      }))
+    );
   }
 };
 
@@ -1043,10 +1118,13 @@ var GoalWatcher = class {
 };
 
 // src/main.ts
+var DEFAULT_SETTINGS = { showEvents: false };
 var TimelinePlugin = class extends import_obsidian3.Plugin {
+  settings = { ...DEFAULT_SETTINGS };
   goalWatcher = null;
   async onload() {
-    this.registerView(GOALS_VIEW.type, (leaf) => new GoalsView(leaf));
+    await this.loadSettings();
+    this.registerView(GOALS_VIEW.type, (leaf) => new GoalsView(leaf, this));
     this.registerView(ACTIVITY_VIEW.type, (leaf) => new ActivityView(leaf));
     this.addCommand({
       id: "open-goals-timeline",
@@ -1087,6 +1165,27 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       await this.refreshActivityViews();
     });
     this.goalWatcher.start();
+    this.addSettingTab(new TimelineSettingTab(this.app, this));
+  }
+  getShowEvents() {
+    return this.settings.showEvents;
+  }
+  async setShowEvents(value) {
+    this.settings.showEvents = value;
+    await this.saveData(this.settings);
+    await this.refreshGoalViews();
+  }
+  async refreshGoalViews() {
+    for (const leaf of this.app.workspace.getLeavesOfType(GOALS_VIEW.type)) {
+      const view = leaf.view;
+      if (view instanceof GoalsView) {
+        await view.refresh();
+      }
+    }
+  }
+  async loadSettings() {
+    const data = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
   }
   onunload() {
     this.goalWatcher?.stop();
@@ -1141,5 +1240,20 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       await appendActivityEvent(this.app, sample);
     }
     await this.refreshActivityViews();
+  }
+};
+var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    new import_obsidian3.Setting(containerEl).setName("Show event lane in Lebensziele").setDesc("Render goal-related events as points below the spans.").addToggle(
+      (toggle) => toggle.setValue(this.plugin.getShowEvents()).onChange(async (value) => {
+        await this.plugin.setShowEvents(value);
+      })
+    );
   }
 };

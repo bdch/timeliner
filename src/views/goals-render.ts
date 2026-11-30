@@ -1,4 +1,5 @@
 import type { GoalColor, TimelineSpan } from "../adapters/goals";
+import type { ActivityEvent } from "../adapters/activity";
 import {
   assignLanes,
   createSpanTimeline,
@@ -37,6 +38,7 @@ export function renderGoals(
   parent: HTMLElement,
   spans: readonly TimelineSpan[],
   zoom: Zoom,
+  eventsByGoal?: Map<string, readonly ActivityEvent[]>,
 ): void {
   parent.empty();
 
@@ -53,19 +55,32 @@ export function renderGoals(
   });
 
   const lanes = assignLanes(spans);
-  timeline.setSpans(spans.map((span, index) => toRow(span, lanes[index] ?? 0)));
+  timeline.setSpans(
+    spans.map((span, index) =>
+      toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path)),
+    ),
+  );
 }
 
-function toRow(span: TimelineSpan, lane: number): TimelineSpanRow {
+function toRow(
+  span: TimelineSpan,
+  lane: number,
+  events?: readonly ActivityEvent[],
+): TimelineSpanRow {
   const dates =
     span.kind === "point"
       ? formatBucketLabel(span.start, "month")
       : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
 
+  const tooltip = events && events.length > 0
+    ? `${span.title}\n${events.map((event) => event.title).join("\n")}`
+    : span.title;
+
   return {
     id: span.path,
     title: span.title,
     subtitle: `${dates} \u00b7 ${span.status}`,
+    tooltip,
     start: span.start,
     end: span.end,
     kind: span.kind,
