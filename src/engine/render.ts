@@ -36,6 +36,8 @@ export interface TimelineSpanRow {
   readonly lane: number;
   readonly plannedEnd?: Date;
   readonly plannedLabel?: string;
+  readonly conflict?: boolean;
+  readonly conflictWith?: readonly string[];
 }
 
 export interface SpanTimelineOptions {
@@ -184,6 +186,15 @@ export function createSpanTimeline(
       segment.style.left = `${laneLeft}px`;
       segment.setAttribute("aria-label", span.title);
       segment.setAttribute("title", span.tooltip ?? span.title);
+
+      if (span.conflict) {
+        segment.addClass("is-conflict");
+        const marker = items.createDiv({ cls: "ote-conflict-marker" });
+        marker.style.top = `${isPoint ? startTop - 8 : startTop}px`;
+        marker.style.left = `${laneLeft + SPAN_WIDTH + 2}px`;
+        marker.setAttribute("aria-label", `Conflict: ${span.conflictWith?.join(", ") ?? "dependency"}`);
+        marker.setAttribute("title", `Conflict: starts before ${span.conflictWith?.join(", ")}`);
+      }
 
       if (span.color) {
         segment.style.setProperty("--ote-color", span.color);

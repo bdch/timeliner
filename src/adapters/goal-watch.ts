@@ -1,5 +1,5 @@
 import type { App, EventRef, TFile } from "obsidian";
-import { isGoalPath } from "./goals.ts";
+import { isGoalPath, parseGoalDate } from "./goals.ts";
 import { createActivityEvent, type ActivityEventInput } from "./activity.ts";
 
 export type GoalEventEmitter = (event: ActivityEventInput) => Promise<void>;
@@ -148,6 +148,16 @@ export class GoalWatcher {
 
     if (statusChanged) {
       const reached = current.status === "erreicht";
+      const eventMeta = { ...meta };
+      if (reached && current["plan-ende"] && current["end-date"]) {
+        const planned = parseGoalDate(current["plan-ende"]);
+        const actual = parseGoalDate(current["end-date"]);
+        if (planned && actual) {
+          eventMeta.deviation_days = Math.round(
+            (actual.getTime() - planned.getTime()) / 86_400_000,
+          );
+        }
+      }
       await this.emit(
         createActivityEvent({
           type: "note",
@@ -157,7 +167,7 @@ export class GoalWatcher {
             : `Goal status changed: ${file.basename}`,
           goalPath: file.path,
           reason: reached ? "goal-reached" : "goal-status-changed",
-          meta: { ...meta },
+          meta: eventMeta,
         }),
       );
     }

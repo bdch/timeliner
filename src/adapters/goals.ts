@@ -22,6 +22,8 @@ export interface TimelineSpan {
   readonly showOnTimeline: true;
   readonly categories: readonly string[];
   readonly dependsOn: readonly string[];
+  readonly precedes: readonly string[];
+  readonly follows: readonly string[];
   readonly lane: number;
 }
 
@@ -142,6 +144,8 @@ export function parseGoalNote(note: GoalNote): TimelineSpan | null {
     showOnTimeline: true,
     categories: splitList(frontmatter.categories),
     dependsOn: splitList(frontmatter.voraussetzungen),
+    precedes: splitList(frontmatter.precedes),
+    follows: splitList(frontmatter.follows),
     lane: 0,
   };
 }
@@ -222,6 +226,49 @@ function toValues(value: unknown, pattern: RegExp): string[] {
   return [];
 }
 
+export function goalConflicts(
+  spans: readonly TimelineSpan[],
+): Map<string, string[]> {
+  const conflicts = new Map<string, string[]>();
+
+  for (const dependent of spans) {
+    const conflicting: string[] = [];
+
+    for (const link of dependent.dependsOn) {
+      const prerequisite = resolveGoalLink(link, spans);
+
+      if (prerequisite && dependent.start.getTime() < prerequisite.end.getTime()) {
+        conflicting.push(prerequisite.title);
+      }
+    }
+
+    if (conflicting.length > 0) {
+      conflicts.set(dependent.path, conflicting);
+    }
+  }
+
+  return conflicts;
+}
+
+function resolveGoalLink(
+  link: string,
+  spans: readonly TimelineSpan[],
+): TimelineSpan | undefined {
+  const title = (link
+    .replace(/^\[\[/, "")
+    .replace(/\]\]$/, "")
+    .split("|")[0] ?? "")
+    .trim()
+    .toLowerCase();
+
+  return spans.find(
+    (span) =>
+      span.title.toLowerCase() === title ||
+      span.path.toLowerCase().endsWith(`${title}.md`),
+  );
+}
+
 function normalizePath(path: string): string {
   return path.trim().replace(/\\/g, "/").toLowerCase();
 }
+

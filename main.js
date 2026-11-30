@@ -257,6 +257,14 @@ function createSpanTimeline(parent, options) {
       segment.style.left = `${laneLeft}px`;
       segment.setAttribute("aria-label", span.title);
       segment.setAttribute("title", span.tooltip ?? span.title);
+      if (span.conflict) {
+        segment.addClass("is-conflict");
+        const marker = items.createDiv({ cls: "ote-conflict-marker" });
+        marker.style.top = `${isPoint ? startTop - 8 : startTop}px`;
+        marker.style.left = `${laneLeft + SPAN_WIDTH + 2}px`;
+        marker.setAttribute("aria-label", `Conflict: ${span.conflictWith?.join(", ") ?? "dependency"}`);
+        marker.setAttribute("title", `Conflict: starts before ${span.conflictWith?.join(", ")}`);
+      }
       if (span.color) {
         segment.style.setProperty("--ote-color", span.color);
       }
@@ -707,6 +715,8 @@ function parseGoalNote(note) {
     showOnTimeline: true,
     categories: splitList(frontmatter.categories),
     dependsOn: splitList(frontmatter.voraussetzungen),
+    precedes: splitList(frontmatter.precedes),
+    follows: splitList(frontmatter.follows),
     lane: 0
   };
 }
@@ -762,6 +772,28 @@ function toValues(value, pattern) {
   }
   return [];
 }
+function goalConflicts(spans) {
+  const conflicts = /* @__PURE__ */ new Map();
+  for (const dependent of spans) {
+    const conflicting = [];
+    for (const link of dependent.dependsOn) {
+      const prerequisite = resolveGoalLink(link, spans);
+      if (prerequisite && dependent.start.getTime() < prerequisite.end.getTime()) {
+        conflicting.push(prerequisite.title);
+      }
+    }
+    if (conflicting.length > 0) {
+      conflicts.set(dependent.path, conflicting);
+    }
+  }
+  return conflicts;
+}
+function resolveGoalLink(link, spans) {
+  const title = (link.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0] ?? "").trim().toLowerCase();
+  return spans.find(
+    (span) => span.title.toLowerCase() === title || span.path.toLowerCase().endsWith(`${title}.md`)
+  );
+}
 function normalizePath(path) {
   return path.trim().replace(/\\/g, "/").toLowerCase();
 }
@@ -788,13 +820,14 @@ function renderGoals(parent, spans, zoom, eventsByGoal) {
     emptyText: "No goals on the timeline yet."
   });
   const lanes = assignLanes(spans);
+  const conflicts = goalConflicts(spans);
   timeline.setSpans(
     spans.map(
-      (span, index) => toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path))
+      (span, index) => toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path), conflicts.get(span.path))
     )
   );
 }
-function toRow(span, lane, events) {
+function toRow(span, lane, events, conflictWith) {
   const dates = span.kind === "point" ? formatBucketLabel(span.start, "month") : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
   const tooltip = events && events.length > 0 ? `${span.title}
 ${events.map((event) => event.title).join("\n")}` : span.title;
@@ -809,7 +842,9 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
     color: COLOR_VALUES[span.color],
     lane,
     plannedEnd: span.plannedEnd,
-    plannedLabel: span.plannedEnd ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}` : void 0
+    plannedLabel: span.plannedEnd ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}` : void 0,
+    conflict: Boolean(conflictWith && conflictWith.length > 0),
+    conflictWith
   };
 }
 function goalWindow(spans, zoom) {
@@ -1091,6 +1126,16 @@ var GoalWatcher = class {
     }
     if (statusChanged) {
       const reached = current.status === "erreicht";
+      const eventMeta = { ...meta };
+      if (reached && current["plan-ende"] && current["end-date"]) {
+        const planned = parseGoalDate(current["plan-ende"]);
+        const actual = parseGoalDate(current["end-date"]);
+        if (planned && actual) {
+          eventMeta.deviation_days = Math.round(
+            (actual.getTime() - planned.getTime()) / 864e5
+          );
+        }
+      }
       await this.emit(
         createActivityEvent({
           type: "note",
@@ -1098,7 +1143,7 @@ var GoalWatcher = class {
           title: reached ? `Goal reached: ${file.basename}` : `Goal status changed: ${file.basename}`,
           goalPath: file.path,
           reason: reached ? "goal-reached" : "goal-status-changed",
-          meta: { ...meta }
+          meta: eventMeta
         })
       );
     }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   colorForStatus,
+  goalConflicts,
   isGoalPath,
   loadGoalSpans,
   parseGoalDate,
@@ -140,6 +141,47 @@ test("parses date-only strings as local dates", () => {
   assert.equal(date.getMonth(), 10);
   assert.equal(date.getDate(), 30);
   assert.equal(date.getHours(), 0);
+});
+
+test("detects a conflict when a dependent starts before its prerequisite ends", () => {
+  const spans = [
+    {
+      path: "Ziele/Studium.md",
+      title: "Studium",
+      start: new Date(2024, 9, 1),
+      end: new Date(2028, 2, 31),
+      status: "aktiv",
+      color: "blue",
+      kind: "range",
+      tags: ["goal", "timeline"],
+      showOnTimeline: true,
+      categories: [],
+      dependsOn: [],
+      precedes: [],
+      follows: [],
+      lane: 0,
+    },
+    {
+      path: "Ziele/Nebenjob.md",
+      title: "Nebenjob",
+      start: new Date(2027, 0, 1),
+      end: new Date(2027, 11, 31),
+      status: "gefährdet",
+      color: "orange",
+      kind: "range",
+      tags: ["goal", "timeline"],
+      showOnTimeline: true,
+      categories: [],
+      dependsOn: ["[[Studium]]"],
+      precedes: [],
+      follows: [],
+      lane: 0,
+    },
+  ];
+
+  const conflicts = goalConflicts(spans);
+  assert.deepEqual([...conflicts.keys()], ["Ziele/Nebenjob.md"]);
+  assert.deepEqual(conflicts.get("Ziele/Nebenjob.md"), ["Studium"]);
 });
 
 test("goal paths stay inside the configured folder", () => {

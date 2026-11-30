@@ -4,6 +4,8 @@ test("renders every goal on the timeline", async ({ ui, page }) => {
   await ui.open("/?state=goals");
 
   await expect(page.locator(".ote-span")).toHaveCount(4);
+  await expect(page.locator(".ote-conflict-marker")).toHaveCount(1);
+  await expect(page.locator(".ote-span.is-conflict")).toHaveCount(1);
   await expect(page.locator(".ote-span-card .ote-card-title")).toHaveText([
     "Beispielziel - Studium",
     "Beispielziel - Punkt",

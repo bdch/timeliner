@@ -1,4 +1,5 @@
 import type { GoalColor, TimelineSpan } from "../adapters/goals";
+import { goalConflicts } from "../adapters/goals";
 import type { ActivityEvent } from "../adapters/activity";
 import {
   assignLanes,
@@ -55,9 +56,10 @@ export function renderGoals(
   });
 
   const lanes = assignLanes(spans);
+  const conflicts = goalConflicts(spans);
   timeline.setSpans(
     spans.map((span, index) =>
-      toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path)),
+      toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path), conflicts.get(span.path)),
     ),
   );
 }
@@ -66,6 +68,7 @@ function toRow(
   span: TimelineSpan,
   lane: number,
   events?: readonly ActivityEvent[],
+  conflictWith?: readonly string[],
 ): TimelineSpanRow {
   const dates =
     span.kind === "point"
@@ -90,6 +93,8 @@ function toRow(
     plannedLabel: span.plannedEnd
       ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}`
       : undefined,
+    conflict: Boolean(conflictWith && conflictWith.length > 0),
+    conflictWith,
   };
 }
 
