@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "obsidian",
+      "@playwright/test",
+      "@wdio/globals/types",
+      "wdio-obsidian-service"
+    ]
+  },
+  "include": [
+    "tests/**/*.ts",
+    "playwright.config.ts",
+    "wdio.conf.mts"
+  ]
+}

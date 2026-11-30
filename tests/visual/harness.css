@@ -1,0 +1,35 @@
+/* Minimal Obsidian light theme tokens for the browser harness. */
+:root {
+  --background-primary: #ffffff;
+  --background-secondary: #f6f6f6;
+  --background-modifier-border: #dcdcdc;
+  --text-normal: #2e3338;
+  --text-muted: #6b6f74;
+  --text-faint: #9a9a9a;
+  --color-blue: #086ddd;
+  --color-green: #08b94e;
+  --color-orange: #ec7500;
+  --font-ui-smaller: 12px;
+  --font-text: "Segoe UI", system-ui, sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-family: var(--font-text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+body {
+  min-height: 100vh;
+}
+
+h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}

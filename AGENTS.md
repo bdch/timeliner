@@ -12,6 +12,15 @@ English for code, docs, commits, issues, and review replies. User vault notes ma
 - Keep script names stable when scaffolding: `dev`, `build`, `test`, `lint`.
 - `main.js` is tracked on purpose. Obsidian loads it from the repository.
 
+## Testing layers
+
+- `npm test` runs the unit suite against the built bundle.
+- `npm run test:ui` renders the real goals view in Chromium through Tamework and compares committed screenshot baselines.
+- `npm run test:ui:update` regenerates baselines explicitly. Never edit baseline PNGs by hand.
+- `npm run test:e2e` starts a sandboxed Obsidian vault through `wdio-obsidian-service` and drives the real UI.
+- Baselines are platform-specific (`-win32`, `-linux`, `-darwin`). Add a baseline for a new platform, do not replace another platform's file.
+- `npm run typecheck:tests` checks the harness, Playwright config, and WDIO tests.
+
 ## Architecture rules
 
 - Two `ItemView`s: `GoalsView` (primary) and `ActivityView` (secondary).

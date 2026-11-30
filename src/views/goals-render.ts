@@ -1,0 +1,116 @@
+import type { GoalColor, TimelineSpan } from "../adapters/goals";
+import {
+  assignLanes,
+  createSpanTimeline,
+  type TimelineSpanRow,
+} from "../engine/render";
+import {
+  addZoom,
+  formatBucketLabel,
+  generateBuckets,
+  startOf,
+  zoomLabel,
+  type Zoom,
+} from "../engine/time-axis";
+
+const PX_PER_BUCKET = 64;
+const MIN_HEIGHT = 240;
+
+const COLOR_VALUES: Record<GoalColor, string> = {
+  gray: "var(--text-muted)",
+  blue: "var(--color-blue)",
+  green: "var(--color-green)",
+  orange: "var(--color-orange)",
+};
+
+export function createGoalsHeader(
+  parent: HTMLElement,
+  displayText: string,
+  zoom: Zoom,
+): void {
+  const header = parent.createDiv({ cls: "ote-header" });
+  header.createEl("h2", { text: displayText });
+  header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
+}
+
+export function renderGoals(
+  parent: HTMLElement,
+  spans: readonly TimelineSpan[],
+  zoom: Zoom,
+): void {
+  parent.empty();
+
+  const { from, to } = goalWindow(spans, zoom);
+  const axis = generateBuckets(from, to, zoom);
+  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET);
+
+  const timeline = createSpanTimeline(parent, {
+    from,
+    to,
+    axis,
+    height,
+    emptyText: "No goals on the timeline yet.",
+  });
+
+  const lanes = assignLanes(spans);
+  timeline.setSpans(spans.map((span, index) => toRow(span, lanes[index] ?? 0)));
+}
+
+function toRow(span: TimelineSpan, lane: number): TimelineSpanRow {
+  const dates =
+    span.kind === "point"
+      ? formatBucketLabel(span.start, "month")
+      : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
+
+  return {
+    id: span.path,
+    title: span.title,
+    subtitle: `${dates} \u00b7 ${span.status}`,
+    start: span.start,
+    end: span.end,
+    kind: span.kind,
+    color: COLOR_VALUES[span.color],
+    lane,
+    plannedEnd: span.plannedEnd,
+    plannedLabel: span.plannedEnd
+      ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}`
+      : undefined,
+  };
+}
+
+function goalWindow(
+  spans: readonly TimelineSpan[],
+  zoom: Zoom,
+): { from: Date; to: Date } {
+  const today = new Date();
+
+  if (spans.length === 0) {
+    const from = startOf(today, zoom);
+    return { from, to: addZoom(from, zoom, 1) };
+  }
+
+  let earliest = Infinity;
+  let latest = -Infinity;
+
+  for (const span of spans) {
+    earliest = Math.min(
+      earliest,
+      span.start.getTime(),
+      span.plannedEnd?.getTime() ?? Infinity,
+    );
+    latest = Math.max(
+      latest,
+      span.end.getTime(),
+      span.plannedEnd?.getTime() ?? -Infinity,
+    );
+  }
+
+  const from = startOf(new Date(earliest), zoom);
+  let to = addZoom(startOf(new Date(latest), zoom), zoom, 1);
+
+  if (to.getTime() <= from.getTime()) {
+    to = addZoom(from, zoom, 1);
+  }
+
+  return { from, to };
+}

@@ -21,15 +21,19 @@ test("defines two distinct views", () => {
 });
 
 test("both views consume the shared engine", async () => {
-  for (const file of ["goals-view.ts", "activity-view.ts"]) {
-    const source = await readFile(
-      new URL(`../src/views/${file}`, import.meta.url),
-      "utf8",
-    );
+  const read = (file) =>
+    readFile(new URL(`../src/views/${file}`, import.meta.url), "utf8");
 
-    assert.match(source, /from "\.\.\/engine\/render"/);
-    assert.match(source, /from "\.\.\/engine\/time-axis"/);
-  }
+  const goalsView = await read("goals-view.ts");
+  assert.match(goalsView, /from "\.\/goals-render"/);
+
+  const goalsRender = await read("goals-render.ts");
+  assert.match(goalsRender, /from "\.\.\/engine\/render"/);
+  assert.match(goalsRender, /from "\.\.\/engine\/time-axis"/);
+
+  const activityView = await read("activity-view.ts");
+  assert.match(activityView, /from "\.\.\/engine\/render"/);
+  assert.match(activityView, /from "\.\.\/engine\/time-axis"/);
 });
 
 test("bundle registers both views", async () => {

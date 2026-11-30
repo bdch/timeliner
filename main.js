@@ -391,7 +391,7 @@ function normalizePath(path) {
   return path.trim().replace(/\\/g, "/").toLowerCase();
 }
 
-// src/views/goals-view.ts
+// src/views/goals-render.ts
 var PX_PER_BUCKET = 64;
 var MIN_HEIGHT = 240;
 var COLOR_VALUES = {
@@ -400,79 +400,26 @@ var COLOR_VALUES = {
   green: "var(--color-green)",
   orange: "var(--color-orange)"
 };
-var GoalsView = class extends import_obsidian2.ItemView {
-  hostEl = null;
-  constructor(leaf) {
-    super(leaf);
-  }
-  getViewType() {
-    return GOALS_VIEW.type;
-  }
-  getDisplayText() {
-    return GOALS_VIEW.displayText;
-  }
-  getIcon() {
-    return GOALS_VIEW.icon;
-  }
-  async onOpen() {
-    this.contentEl.empty();
-    this.contentEl.addClass("ote-view", "ote-goals-view");
-    const header = this.contentEl.createDiv({ cls: "ote-header" });
-    header.createEl("h2", { text: GOALS_VIEW.displayText });
-    header.createSpan({
-      cls: "ote-zoom",
-      text: zoomLabel(GOALS_VIEW.defaultZoom)
-    });
-    this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
-    this.registerEvent(
-      this.app.metadataCache.on("changed", (file) => {
-        if (isGoalPath(file.path)) {
-          this.refresh();
-        }
-      })
-    );
-    this.registerEvent(this.app.metadataCache.on("resolved", () => this.refresh()));
-    this.registerEvent(
-      this.app.vault.on("delete", (file) => {
-        if (isGoalPath(file.path)) {
-          this.refresh();
-        }
-      })
-    );
-    this.registerEvent(
-      this.app.vault.on("rename", (file, oldPath) => {
-        if (isGoalPath(file.path) || isGoalPath(oldPath)) {
-          this.refresh();
-        }
-      })
-    );
-    this.refresh();
-  }
-  async onClose() {
-    this.hostEl = null;
-    this.contentEl.empty();
-  }
-  refresh() {
-    if (!this.hostEl) {
-      return;
-    }
-    this.hostEl.empty();
-    const spans = loadGoalSpans(this.app);
-    const zoom = GOALS_VIEW.defaultZoom;
-    const { from, to } = goalWindow(spans, zoom);
-    const axis = generateBuckets(from, to, zoom);
-    const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET);
-    const timeline = createSpanTimeline(this.hostEl, {
-      from,
-      to,
-      axis,
-      height,
-      emptyText: "No goals on the timeline yet."
-    });
-    const lanes = assignLanes(spans);
-    timeline.setSpans(spans.map((span, index) => toRow(span, lanes[index] ?? 0)));
-  }
-};
+function createGoalsHeader(parent, displayText, zoom) {
+  const header = parent.createDiv({ cls: "ote-header" });
+  header.createEl("h2", { text: displayText });
+  header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
+}
+function renderGoals(parent, spans, zoom) {
+  parent.empty();
+  const { from, to } = goalWindow(spans, zoom);
+  const axis = generateBuckets(from, to, zoom);
+  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET);
+  const timeline = createSpanTimeline(parent, {
+    from,
+    to,
+    axis,
+    height,
+    emptyText: "No goals on the timeline yet."
+  });
+  const lanes = assignLanes(spans);
+  timeline.setSpans(spans.map((span, index) => toRow(span, lanes[index] ?? 0)));
+}
 function toRow(span, lane) {
   const dates = span.kind === "point" ? formatBucketLabel(span.start, "month") : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
   return {
@@ -515,6 +462,66 @@ function goalWindow(spans, zoom) {
   }
   return { from, to };
 }
+
+// src/views/goals-view.ts
+var GoalsView = class extends import_obsidian2.ItemView {
+  hostEl = null;
+  constructor(leaf) {
+    super(leaf);
+  }
+  getViewType() {
+    return GOALS_VIEW.type;
+  }
+  getDisplayText() {
+    return GOALS_VIEW.displayText;
+  }
+  getIcon() {
+    return GOALS_VIEW.icon;
+  }
+  async onOpen() {
+    this.contentEl.empty();
+    this.contentEl.addClass("ote-view", "ote-goals-view");
+    createGoalsHeader(
+      this.contentEl,
+      GOALS_VIEW.displayText,
+      GOALS_VIEW.defaultZoom
+    );
+    this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (file) => {
+        if (isGoalPath(file.path)) {
+          this.refresh();
+        }
+      })
+    );
+    this.registerEvent(this.app.metadataCache.on("resolved", () => this.refresh()));
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        if (isGoalPath(file.path)) {
+          this.refresh();
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        if (isGoalPath(file.path) || isGoalPath(oldPath)) {
+          this.refresh();
+        }
+      })
+    );
+    this.refresh();
+  }
+  async onClose() {
+    this.hostEl = null;
+    this.contentEl.empty();
+  }
+  refresh() {
+    if (!this.hostEl) {
+      return;
+    }
+    renderGoals(this.hostEl, loadGoalSpans(this.app), GOALS_VIEW.defaultZoom);
+  }
+};
 
 // src/main.ts
 var TimelinePlugin = class extends import_obsidian3.Plugin {
