@@ -26,12 +26,39 @@ async function countRows(): Promise<number> {
   });
 }
 
+async function countGroups(selector: string): Promise<number> {
+  return browser.execute((css) => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-activity-view"]',
+    );
+    return view ? view.querySelectorAll(css).length : 0;
+  }, selector);
+}
+
 async function countRailAnchors(): Promise<number> {
   return browser.execute(() => {
     const view = document.querySelector(
       '.workspace-leaf-content[data-type="ote-activity-view"]',
     );
     return view ? view.querySelectorAll(".ote-row-anchor svg").length : 0;
+  });
+}
+
+async function countHeatCellsAll(): Promise<number> {
+  return browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-activity-view"]',
+    );
+    return view ? view.querySelectorAll(".ote-heat-cell").length : 0;
+  });
+}
+
+async function countBarRows(): Promise<number> {
+  return browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-activity-view"]',
+    );
+    return view ? view.querySelectorAll(".ote-bar-row").length : 0;
   });
 }
 
@@ -96,9 +123,23 @@ describe("Activity view in a real vault", () => {
     await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
 
     await expect(activityView()).toBeDisplayed();
+    assert.ok(await activityView().$(".ote-activity-layout").isExisting());
+    assert.ok(
+      await activityView().$(".ote-activity-sidebar .ote-heatmap").isExisting(),
+    );
+    assert.ok(
+      await activityView().$(".ote-activity-sidebar .ote-bars").isExisting(),
+    );
+    assert.ok(
+      await activityView().$(".ote-activity-sidebar select").isExisting(),
+    );
     assert.equal(await countRows(), 3);
+    assert.equal(await countGroups(".ote-group-month"), 1);
+    assert.ok((await countGroups(".ote-group-day")) >= 1);
     assert.equal(await countRailAnchors(), 3);
+    assert.equal(await countHeatCellsAll(), 70);
     assert.ok((await countHeatCells()) >= 1);
+    assert.equal(await countBarRows(), 5);
 
     await saveScreenshot("activity-view.png");
   });
@@ -134,8 +175,8 @@ describe("Activity view in a real vault", () => {
     await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
-    const input = activityView().$("input");
-    await input.setValue("TaskNotes");
+    const select = activityView().$(".ote-folder-filter select");
+    await select.selectByAttribute("value", "TaskNotes");
 
     await browser.waitUntil(async () => (await countRows()) === 1, {
       timeout: 5000,

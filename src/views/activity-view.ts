@@ -1,9 +1,7 @@
-import { ItemView, WorkspaceLeaf } from "obsidian";
+import { DropdownComponent, ItemView, WorkspaceLeaf } from "obsidian";
 import {
-  ACTIVITY_TYPE_LABELS,
   loadActivityEvents,
   type ActivityEvent,
-  type ActivityType,
 } from "../adapters/activity";
 import { createTimeline, type TimelineRow } from "../engine/render";
 import { zoomLabel, type Zoom } from "../engine/time-axis";
@@ -12,6 +10,7 @@ import { composeNote, composeTask } from "../adapters/compose";
 import {
   activityRows,
   createActivityHeader,
+  folderOptions,
   renderBars,
   renderHeatmap,
 } from "./activity-render";
@@ -37,7 +36,7 @@ export class ActivityView extends ItemView {
   private zoomEl: HTMLElement | null = null;
   private chipsEl: HTMLElement | null = null;
   private zoomChipsEl: HTMLElement | null = null;
-  private folderInput: HTMLInputElement | null = null;
+  private folderDropdown: DropdownComponent | null = null;
   private heatmapEl: HTMLElement | null = null;
   private barsEl: HTMLElement | null = null;
   private events: ActivityEvent[] = [];
@@ -65,9 +64,13 @@ export class ActivityView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-activity-view");
 
-    this.zoomEl = createActivityHeader(this.contentEl, ACTIVITY_VIEW.displayText, this.zoom);
+    const layout = this.contentEl.createDiv({ cls: "ote-activity-layout" });
+    const main = layout.createDiv({ cls: "ote-activity-main" });
+    const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
 
-    const controls = this.contentEl.createDiv({ cls: "ote-activity-controls" });
+    this.zoomEl = createActivityHeader(main, ACTIVITY_VIEW.displayText, this.zoom);
+
+    const controls = main.createDiv({ cls: "ote-activity-controls" });
     this.chipsEl = controls.createDiv({ cls: "ote-chips" });
     this.renderChips();
 
@@ -84,20 +87,18 @@ export class ActivityView extends ItemView {
       void this.createTask();
     });
 
-    const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
-    folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
-    this.folderInput = folderWrap.createEl("input", {
-      attr: { type: "text", placeholder: "path prefix" },
-    }) as HTMLInputElement;
-    this.folderInput.addEventListener("input", () => {
-      this.folderFilter = this.folderInput?.value.trim() ?? "";
-      this.refresh();
+    this.heatmapEl = sidebar.createDiv({ cls: "ote-heatmap" });
+    this.barsEl = sidebar.createDiv({ cls: "ote-bars" });
+
+    const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
+    folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
+    this.folderDropdown = new DropdownComponent(folderWrap);
+    this.folderDropdown.onChange((value) => {
+      this.folderFilter = value;
+      void this.refresh();
     });
 
-    this.heatmapEl = this.contentEl.createDiv({ cls: "ote-heatmap" });
-    this.barsEl = this.contentEl.createDiv({ cls: "ote-bars" });
-
-    this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    this.hostEl = main.createDiv({ cls: "ote-timeline-host" });
     const timeline = createTimeline(this.hostEl, {
       emptyText: "No activity recorded yet.",
     });
@@ -125,11 +126,13 @@ export class ActivityView extends ItemView {
   async onClose(): Promise<void> {
     this.hostEl = null;
     this.timeline = null;
+    this.folderDropdown = null;
     this.contentEl.empty();
   }
 
   async refresh(): Promise<void> {
     this.events = await loadActivityEvents(this.app);
+    this.renderFolderOptions();
 
     if (this.zoomEl) {
       this.zoomEl.textContent = zoomLabel(this.zoom);
@@ -147,7 +150,7 @@ export class ActivityView extends ItemView {
     const visible = this.zoomedEvents(filtered);
 
     if (this.timeline) {
-      this.timeline.setRows(activityRows(visible, this.zoom));
+      this.timeline.setRows(activityRows(visible));
     }
 
     if (this.heatmapEl) {
@@ -194,6 +197,27 @@ export class ActivityView extends ItemView {
     const newest = events.reduce((max, event) => Math.max(max, event.timestamp), 0);
     const cutoff = newest - ZOOM_WINDOW_MS[this.zoom];
     return events.filter((event) => event.timestamp >= cutoff);
+  }
+
+  private renderFolderOptions(): void {
+    if (!this.folderDropdown) {
+      return;
+    }
+
+    const folders = folderOptions(this.events);
+
+    if (this.folderFilter && !folders.includes(this.folderFilter)) {
+      this.folderFilter = "";
+    }
+
+    this.folderDropdown.selectEl.empty();
+    this.folderDropdown.addOption("", "All folders");
+
+    for (const folder of folders) {
+      this.folderDropdown.addOption(folder, folder);
+    }
+
+    this.folderDropdown.setValue(this.folderFilter);
   }
 
   private renderChips(): void {

@@ -50,13 +50,6 @@ var ACTIVITY_TYPES = [
   "canvas",
   "snippet"
 ];
-var ACTIVITY_TYPE_LABELS = {
-  note: "Notes",
-  task: "Tasks",
-  capture: "Captures",
-  canvas: "Canvas & snippets",
-  snippet: "Canvas & snippets"
-};
 function activityLogPath(app, pluginFolder = "obisidian-timeline") {
   return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
 }
@@ -154,6 +147,22 @@ async function appendActivityEvent(app, input, pathOverride) {
   await adapter.append(path, `${JSON.stringify(event)}
 `);
   return event;
+}
+function activityTypeColor(type) {
+  switch (type) {
+    case "note":
+      return "var(--color-blue)";
+    case "task":
+      return "var(--color-green)";
+    case "capture":
+      return "var(--color-orange)";
+    case "canvas":
+      return "var(--color-purple)";
+    case "snippet":
+      return "var(--color-pink)";
+    default:
+      return "var(--text-muted)";
+  }
 }
 function newId(timestamp) {
   const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
@@ -309,7 +318,18 @@ function createTimeline(parent, options) {
       rowsEl.createDiv({ cls: "ote-empty", text: options.emptyText });
       return;
     }
+    let lastMonth;
+    let lastDay;
     for (const row of rows) {
+      if (row.month && row.month.id !== lastMonth) {
+        renderGroupHeader(rowsEl, "month", row.month);
+        lastMonth = row.month.id;
+        lastDay = void 0;
+      }
+      if (row.day && row.day.id !== lastDay) {
+        renderGroupHeader(rowsEl, "day", row.day);
+        lastDay = row.day.id;
+      }
       const rowEl = rowsEl.createDiv({ cls: "ote-row" });
       rowEl.setAttribute("role", "listitem");
       rowEl.dataset.id = row.id;
@@ -420,6 +440,14 @@ function createSpanTimeline(parent, options) {
   };
   setSpans([]);
   return { root, setSpans };
+}
+function renderGroupHeader(parent, level, header) {
+  const group = parent.createDiv({ cls: `ote-group ote-group-${level}` });
+  group.dataset.id = header.id;
+  group.createSpan({ cls: "ote-group-label", text: header.label });
+  if (header.meta) {
+    group.createSpan({ cls: "ote-group-meta", text: header.meta });
+  }
 }
 function renderCardContent(card, content) {
   if (content.accent) {
@@ -701,17 +729,30 @@ function activityCardFields(event) {
   return {
     eyebrow: eyebrowFor(event),
     icon: iconFor(event),
-    accent: activityColor(event.type),
+    accent: activityTypeColor(event.type),
     meta: metaFor(event),
     excerpt: excerptFor(event)
   };
 }
-function activityRows(events, zoom) {
-  return events.map((event) => {
+function activityRows(events) {
+  const ordered = [...events].sort(
+    (left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id)
+  );
+  const dayCounts = /* @__PURE__ */ new Map();
+  for (const event of ordered) {
+    const key = startOf(new Date(event.timestamp), "day").getTime();
+    dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
+  }
+  const todayKey = startOf(/* @__PURE__ */ new Date(), "day").getTime();
+  return ordered.map((event) => {
     const fields = activityCardFields(event);
+    const date = new Date(event.timestamp);
+    const dayKey = startOf(date, "day").getTime();
+    const monthKey = startOf(date, "month").getTime();
+    const dayCount = dayCounts.get(dayKey) ?? 1;
     return {
       id: event.id,
-      timeLabel: formatEventTime(event.timestamp, zoom),
+      timeLabel: formatEventTime(date),
       title: event.title,
       kind: "dot",
       color: fields.accent,
@@ -720,54 +761,118 @@ function activityRows(events, zoom) {
       icon: fields.icon,
       accent: fields.accent,
       meta: fields.meta,
-      excerpt: fields.excerpt
+      excerpt: fields.excerpt,
+      month: {
+        id: String(monthKey),
+        label: formatMonthLabel(date)
+      },
+      day: {
+        id: String(dayKey),
+        label: formatDayLabel(date),
+        meta: dayKey === todayKey ? "Today" : `${dayCount} event${dayCount === 1 ? "" : "s"}`
+      }
     };
   });
 }
-function renderHeatmap(parent, events) {
-  parent.empty();
-  parent.createDiv({ cls: "ote-heatmap-title", text: "Last 10 weeks" });
-  const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
-  const end = events.reduce(
-    (max, event) => Math.max(max, event.timestamp),
-    Date.now()
-  );
-  const start = end - 70 * 864e5;
+function folderOptions(events) {
+  const folders = /* @__PURE__ */ new Set();
+  for (const event of events) {
+    const path = event.path ?? event.goalPath;
+    const slash = path?.indexOf("/") ?? -1;
+    if (path && slash > 0) {
+      folders.add(path.slice(0, slash));
+    }
+  }
+  return [...folders].sort((left, right) => left.localeCompare(right));
+}
+var HEATMAP_WEEKS = 10;
+function heatmapCells(events, now = /* @__PURE__ */ new Date()) {
+  const today = startOf(now, "day");
+  const currentWeek = startOf(today, "week");
+  const firstWeek = addZoom(currentWeek, "week", -(HEATMAP_WEEKS - 1));
+  const windowStart = firstWeek.getTime();
+  const windowEnd = addZoom(currentWeek, "week", 1).getTime();
   const counts = /* @__PURE__ */ new Map();
   for (const event of events) {
-    if (event.timestamp < start) {
+    const day = startOf(new Date(event.timestamp), "day").getTime();
+    if (day < windowStart || day >= windowEnd) {
       continue;
     }
-    const day = Math.floor((event.timestamp - start) / 864e5);
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
   const maxCount = Math.max(1, ...counts.values());
-  for (let day = 0; day < 70; day += 1) {
-    const cell = grid.createDiv({ cls: "ote-heat-cell" });
-    const count = counts.get(day) ?? 0;
-    const intensity = count === 0 ? 0 : Math.min(4, Math.ceil(count / maxCount * 4));
-    cell.addClass(`ote-heat-${intensity}`);
-    cell.setAttribute("title", `${count} event${count === 1 ? "" : "s"}`);
+  const cells = [];
+  for (let week = 0; week < HEATMAP_WEEKS; week += 1) {
+    for (let day = 0; day < 7; day += 1) {
+      const date = addZoom(firstWeek, "day", week * 7 + day);
+      const count = counts.get(date.getTime()) ?? 0;
+      const intensity = count === 0 ? 0 : Math.min(4, Math.ceil(count / maxCount * 4));
+      cells.push({
+        date,
+        count,
+        intensity,
+        future: date.getTime() > today.getTime()
+      });
+    }
   }
+  return cells;
+}
+function renderHeatmap(parent, events) {
+  parent.empty();
+  parent.createDiv({
+    cls: "ote-heatmap-title",
+    text: "Activity \xB7 last 10 weeks"
+  });
+  const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
+  for (const cell of heatmapCells(events)) {
+    const element = grid.createDiv({ cls: "ote-heat-cell" });
+    element.addClass(`ote-heat-${cell.intensity}`);
+    if (cell.future) {
+      element.addClass("is-future");
+    }
+    const label = new Intl.DateTimeFormat("de-DE", {
+      weekday: "short",
+      day: "2-digit",
+      month: "short"
+    }).format(cell.date);
+    element.setAttribute(
+      "title",
+      `${label} \xB7 ${cell.count} event${cell.count === 1 ? "" : "s"}`
+    );
+  }
+}
+var BAR_TYPES = [
+  { type: "note", label: "Notes" },
+  { type: "task", label: "Tasks" },
+  { type: "capture", label: "Captures" },
+  { type: "canvas", label: "Canvas" },
+  { type: "snippet", label: "Snippets" }
+];
+function barRows(events) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const event of events) {
+    counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
+  }
+  return BAR_TYPES.map(({ type, label }) => ({
+    type,
+    label,
+    color: activityTypeColor(type),
+    count: counts.get(type) ?? 0
+  }));
 }
 function renderBars(parent, events) {
   parent.empty();
   parent.createDiv({ cls: "ote-bars-title", text: "By type" });
-  const counts = /* @__PURE__ */ new Map();
-  for (const event of events) {
-    const label = ACTIVITY_TYPE_LABELS[event.type];
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  const maxCount = Math.max(1, ...counts.values());
-  const labels = ["Notes", "Tasks", "Captures", "Canvas & snippets"];
-  for (const label of labels) {
-    const count = counts.get(label) ?? 0;
-    const row = parent.createDiv({ cls: "ote-bar-row" });
-    row.createSpan({ cls: "ote-bar-label", text: label });
-    row.createSpan({ cls: "ote-bar-count", text: String(count) });
-    const track = row.createDiv({ cls: "ote-bar-track" });
+  const rows = barRows(events);
+  const maxCount = Math.max(1, ...rows.map((row) => row.count));
+  for (const row of rows) {
+    const element = parent.createDiv({ cls: "ote-bar-row" });
+    element.createSpan({ cls: "ote-bar-label", text: row.label });
+    element.createSpan({ cls: "ote-bar-count", text: String(row.count) });
+    const track = element.createDiv({ cls: "ote-bar-track" });
     const fill = track.createDiv({ cls: "ote-bar-fill" });
-    fill.style.width = `${count / maxCount * 100}%`;
+    fill.style.width = `${row.count / maxCount * 100}%`;
+    fill.style.setProperty("--ote-bar-color", row.color);
   }
 }
 function eyebrowFor(event) {
@@ -836,46 +941,24 @@ function excerptFor(event) {
   }
   return void 0;
 }
-function formatEventTime(timestamp, zoom) {
-  const date = new Date(timestamp);
-  if (zoom === "day") {
-    return new Intl.DateTimeFormat("de-DE", {
-      hour: "2-digit",
-      minute: "2-digit"
-    }).format(date);
-  }
-  if (zoom === "week") {
-    return new Intl.DateTimeFormat("de-DE", {
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit"
-    }).format(date);
-  }
-  if (zoom === "month") {
-    return new Intl.DateTimeFormat("de-DE", {
-      day: "2-digit",
-      month: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit"
-    }).format(date);
-  }
+function formatEventTime(date) {
   return new Intl.DateTimeFormat("de-DE", {
-    day: "2-digit",
-    month: "short",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(date);
+}
+function formatMonthLabel(date) {
+  return new Intl.DateTimeFormat("de-DE", {
+    month: "long",
     year: "numeric"
   }).format(date);
 }
-function activityColor(type) {
-  switch (type) {
-    case "note":
-      return "var(--color-blue)";
-    case "task":
-      return "var(--color-green)";
-    case "capture":
-      return "var(--color-orange)";
-    default:
-      return "var(--text-muted)";
-  }
+function formatDayLabel(date) {
+  return new Intl.DateTimeFormat("de-DE", {
+    weekday: "short",
+    day: "numeric",
+    month: "short"
+  }).format(date);
 }
 
 // src/views/activity-view.ts
@@ -898,7 +981,7 @@ var ActivityView = class extends import_obsidian.ItemView {
   zoomEl = null;
   chipsEl = null;
   zoomChipsEl = null;
-  folderInput = null;
+  folderDropdown = null;
   heatmapEl = null;
   barsEl = null;
   events = [];
@@ -920,8 +1003,11 @@ var ActivityView = class extends import_obsidian.ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("ote-view", "ote-activity-view");
-    this.zoomEl = createActivityHeader(this.contentEl, ACTIVITY_VIEW.displayText, this.zoom);
-    const controls = this.contentEl.createDiv({ cls: "ote-activity-controls" });
+    const layout = this.contentEl.createDiv({ cls: "ote-activity-layout" });
+    const main = layout.createDiv({ cls: "ote-activity-main" });
+    const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
+    this.zoomEl = createActivityHeader(main, ACTIVITY_VIEW.displayText, this.zoom);
+    const controls = main.createDiv({ cls: "ote-activity-controls" });
     this.chipsEl = controls.createDiv({ cls: "ote-chips" });
     this.renderChips();
     this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
@@ -935,18 +1021,16 @@ var ActivityView = class extends import_obsidian.ItemView {
     taskButton.addEventListener("click", () => {
       void this.createTask();
     });
-    const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
-    folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
-    this.folderInput = folderWrap.createEl("input", {
-      attr: { type: "text", placeholder: "path prefix" }
+    this.heatmapEl = sidebar.createDiv({ cls: "ote-heatmap" });
+    this.barsEl = sidebar.createDiv({ cls: "ote-bars" });
+    const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
+    folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
+    this.folderDropdown = new import_obsidian.DropdownComponent(folderWrap);
+    this.folderDropdown.onChange((value) => {
+      this.folderFilter = value;
+      void this.refresh();
     });
-    this.folderInput.addEventListener("input", () => {
-      this.folderFilter = this.folderInput?.value.trim() ?? "";
-      this.refresh();
-    });
-    this.heatmapEl = this.contentEl.createDiv({ cls: "ote-heatmap" });
-    this.barsEl = this.contentEl.createDiv({ cls: "ote-bars" });
-    this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
+    this.hostEl = main.createDiv({ cls: "ote-timeline-host" });
     const timeline = createTimeline(this.hostEl, {
       emptyText: "No activity recorded yet."
     });
@@ -970,10 +1054,12 @@ var ActivityView = class extends import_obsidian.ItemView {
   async onClose() {
     this.hostEl = null;
     this.timeline = null;
+    this.folderDropdown = null;
     this.contentEl.empty();
   }
   async refresh() {
     this.events = await loadActivityEvents(this.app);
+    this.renderFolderOptions();
     if (this.zoomEl) {
       this.zoomEl.textContent = zoomLabel(this.zoom);
     }
@@ -986,7 +1072,7 @@ var ActivityView = class extends import_obsidian.ItemView {
     const filtered = this.filteredEvents();
     const visible = this.zoomedEvents(filtered);
     if (this.timeline) {
-      this.timeline.setRows(activityRows(visible, this.zoom));
+      this.timeline.setRows(activityRows(visible));
     }
     if (this.heatmapEl) {
       renderHeatmap(this.heatmapEl, filtered);
@@ -1024,6 +1110,21 @@ var ActivityView = class extends import_obsidian.ItemView {
     const newest = events.reduce((max, event) => Math.max(max, event.timestamp), 0);
     const cutoff = newest - ZOOM_WINDOW_MS[this.zoom];
     return events.filter((event) => event.timestamp >= cutoff);
+  }
+  renderFolderOptions() {
+    if (!this.folderDropdown) {
+      return;
+    }
+    const folders = folderOptions(this.events);
+    if (this.folderFilter && !folders.includes(this.folderFilter)) {
+      this.folderFilter = "";
+    }
+    this.folderDropdown.selectEl.empty();
+    this.folderDropdown.addOption("", "All folders");
+    for (const folder of folders) {
+      this.folderDropdown.addOption(folder, folder);
+    }
+    this.folderDropdown.setValue(this.folderFilter);
   }
   renderChips() {
     if (!this.chipsEl) {

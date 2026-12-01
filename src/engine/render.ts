@@ -16,12 +16,20 @@ export interface CardContent {
   readonly accent?: string;
 }
 
+export interface TimelineGroupHeader {
+  readonly id: string;
+  readonly label: string;
+  readonly meta?: string;
+}
+
 export interface TimelineRow extends CardContent {
   readonly id: string;
   readonly timeLabel: string;
   readonly kind?: "dot" | "segment";
   readonly color?: string;
   readonly lane?: number;
+  readonly month?: TimelineGroupHeader;
+  readonly day?: TimelineGroupHeader;
 }
 
 export interface TimelineOptions {
@@ -103,7 +111,21 @@ export function createTimeline(
       return;
     }
 
+    let lastMonth: string | undefined;
+    let lastDay: string | undefined;
+
     for (const row of rows) {
+      if (row.month && row.month.id !== lastMonth) {
+        renderGroupHeader(rowsEl, "month", row.month);
+        lastMonth = row.month.id;
+        lastDay = undefined;
+      }
+
+      if (row.day && row.day.id !== lastDay) {
+        renderGroupHeader(rowsEl, "day", row.day);
+        lastDay = row.day.id;
+      }
+
       const rowEl = rowsEl.createDiv({ cls: "ote-row" });
       rowEl.setAttribute("role", "listitem");
       rowEl.dataset.id = row.id;
@@ -255,6 +277,20 @@ export function createSpanTimeline(
   setSpans([]);
 
   return { root, setSpans };
+}
+
+function renderGroupHeader(
+  parent: HTMLElement,
+  level: "month" | "day",
+  header: TimelineGroupHeader,
+): void {
+  const group = parent.createDiv({ cls: `ote-group ote-group-${level}` });
+  group.dataset.id = header.id;
+  group.createSpan({ cls: "ote-group-label", text: header.label });
+
+  if (header.meta) {
+    group.createSpan({ cls: "ote-group-meta", text: header.meta });
+  }
 }
 
 function renderCardContent(card: HTMLElement, content: CardContent): void {

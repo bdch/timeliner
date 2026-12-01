@@ -212,6 +212,10 @@ export function activityTypeColor(type: ActivityType): string {
       return "var(--color-green)";
     case "capture":
       return "var(--color-orange)";
+    case "canvas":
+      return "var(--color-purple)";
+    case "snippet":
+      return "var(--color-pink)";
     default:
       return "var(--text-muted)";
   }

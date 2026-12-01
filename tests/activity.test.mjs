@@ -8,7 +8,13 @@ import {
   loadActivityEvents,
   parseActivityEvent,
 } from "../src/adapters/activity.ts";
-import { activityCardFields } from "../src/views/activity-render.ts";
+import {
+  activityCardFields,
+  activityRows,
+  barRows,
+  folderOptions,
+  heatmapCells,
+} from "../src/views/activity-render.ts";
 
 function makeApp() {
   const files = new Map();
@@ -225,4 +231,221 @@ test("a free-text reason becomes the excerpt", () => {
   assert.equal(fields.eyebrow, "Task");
   assert.equal(fields.icon, "check-square");
   assert.equal(fields.excerpt, "not needed anymore");
+});
+
+test("activity rows sort chronologically before grouping", () => {
+  const rows = activityRows([
+    createActivityEvent({
+      timestamp: new Date(2026, 0, 6, 12, 0).getTime(),
+      type: "note",
+      origin: "core",
+      title: "Newer",
+    }),
+    createActivityEvent({
+      timestamp: new Date(2026, 0, 5, 12, 0).getTime(),
+      type: "note",
+      origin: "core",
+      title: "Older",
+    }),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => row.title),
+    ["Older", "Newer"],
+  );
+});
+
+test("activity rows carry month and day headers with counts", () => {
+  const rows = activityRows([
+    createActivityEvent({
+      timestamp: new Date(2026, 0, 5, 9, 0).getTime(),
+      type: "note",
+      origin: "core",
+      title: "A",
+    }),
+    createActivityEvent({
+      timestamp: new Date(2026, 0, 5, 17, 0).getTime(),
+      type: "task",
+      origin: "tasks",
+      title: "B",
+    }),
+    createActivityEvent({
+      timestamp: new Date(2026, 1, 2, 8, 0).getTime(),
+      type: "note",
+      origin: "core",
+      title: "C",
+    }),
+  ]);
+
+  assert.equal(rows[0].month.label, "Januar 2026");
+  assert.equal(rows[0].day.label, "Mo., 5. Jan.");
+  assert.equal(rows[0].day.meta, "2 events");
+  assert.equal(rows[1].month.id, rows[0].month.id);
+  assert.equal(rows[1].day.id, rows[0].day.id);
+  assert.equal(rows[1].day.meta, "2 events");
+  assert.equal(rows[2].month.label, "Februar 2026");
+  assert.notEqual(rows[2].month.id, rows[0].month.id);
+  assert.equal(rows[2].day.meta, "1 event");
+});
+
+test("folder options list unique top-level folders", () => {
+  const folders = folderOptions([
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "core",
+      title: "A",
+      path: "Notes/A.md",
+    }),
+    createActivityEvent({
+      timestamp: 2,
+      type: "note",
+      origin: "core",
+      title: "B",
+      path: "Notes/B.md",
+    }),
+    createActivityEvent({
+      timestamp: 3,
+      type: "task",
+      origin: "tasks",
+      title: "C",
+      path: "TaskNotes/Tasks/C.md",
+    }),
+    createActivityEvent({
+      timestamp: 4,
+      type: "capture",
+      origin: "clippings",
+      title: "D",
+      path: "Clippings/D.md",
+    }),
+    createActivityEvent({
+      timestamp: 5,
+      type: "note",
+      origin: "goal-watch",
+      title: "E",
+      goalPath: "Ziele/E.md",
+    }),
+    createActivityEvent({
+      timestamp: 6,
+      type: "note",
+      origin: "manual",
+      title: "No path",
+    }),
+  ]);
+
+  assert.deepEqual(folders, ["Clippings", "Notes", "TaskNotes", "Ziele"]);
+});
+
+test("heatmap cells are week aligned with counts and future flags", () => {
+  const now = new Date(2026, 0, 7, 12, 0);
+  const cells = heatmapCells(
+    [
+      createActivityEvent({
+        timestamp: new Date(2026, 0, 6, 9, 0).getTime(),
+        type: "note",
+        origin: "core",
+        title: "A",
+      }),
+      createActivityEvent({
+        timestamp: new Date(2026, 0, 6, 18, 0).getTime(),
+        type: "task",
+        origin: "tasks",
+        title: "B",
+      }),
+      createActivityEvent({
+        timestamp: new Date(2025, 9, 1, 12, 0).getTime(),
+        type: "note",
+        origin: "core",
+        title: "Outside the window",
+      }),
+    ],
+    now,
+  );
+
+  assert.equal(cells.length, 70);
+  assert.equal(cells[0].date.getTime(), new Date(2025, 10, 3).getTime());
+  assert.equal(cells[69].date.getTime(), new Date(2026, 0, 11).getTime());
+  assert.equal(cells.filter((cell) => cell.future).length, 4);
+
+  const januarySixth = cells.find(
+    (cell) => cell.date.getTime() === new Date(2026, 0, 6).getTime(),
+  );
+  assert.ok(januarySixth);
+  assert.equal(januarySixth.count, 2);
+  assert.equal(januarySixth.intensity, 4);
+});
+
+test("bar rows keep one row per type with its own color", () => {
+  const rows = barRows([
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "core",
+      title: "Note A",
+    }),
+    createActivityEvent({
+      timestamp: 2,
+      type: "note",
+      origin: "core",
+      title: "Note B",
+    }),
+    createActivityEvent({
+      timestamp: 3,
+      type: "task",
+      origin: "tasks",
+      title: "Task",
+    }),
+    createActivityEvent({
+      timestamp: 4,
+      type: "capture",
+      origin: "clippings",
+      title: "Capture",
+    }),
+    createActivityEvent({
+      timestamp: 5,
+      type: "canvas",
+      origin: "core",
+      title: "Canvas",
+    }),
+    createActivityEvent({
+      timestamp: 6,
+      type: "snippet",
+      origin: "core",
+      title: "Snippet",
+    }),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => [row.type, row.count]),
+    [
+      ["note", 2],
+      ["task", 1],
+      ["capture", 1],
+      ["canvas", 1],
+      ["snippet", 1],
+    ],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.color),
+    [
+      "var(--color-blue)",
+      "var(--color-green)",
+      "var(--color-orange)",
+      "var(--color-purple)",
+      "var(--color-pink)",
+    ],
+  );
+});
+
+test("the current day is labelled Today", () => {
+  const rows = activityRows([
+    createActivityEvent({
+      timestamp: Date.now(),
+      type: "note",
+      origin: "core",
+      title: "Now",
+    }),
+  ]);
+
+  assert.equal(rows[0].day.meta, "Today");
 });

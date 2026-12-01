@@ -33,9 +33,14 @@ async function main(): Promise<void> {
 
   if (state === "activity") {
     app.addClass("ote-view", "ote-activity-view");
-    createActivityHeader(app, ACTIVITY_VIEW.displayText, ACTIVITY_VIEW.defaultZoom);
 
-    const controls = app.createDiv({ cls: "ote-activity-controls" });
+    const layout = app.createDiv({ cls: "ote-activity-layout" });
+    const main = layout.createDiv({ cls: "ote-activity-main" });
+    const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
+
+    createActivityHeader(main, ACTIVITY_VIEW.displayText, ACTIVITY_VIEW.defaultZoom);
+
+    const controls = main.createDiv({ cls: "ote-activity-controls" });
     const chips = controls.createDiv({ cls: "ote-chips" });
     for (const label of ["All", "Notes", "Tasks", "Captures", "Canvas & snippets"]) {
       const chip = chips.createDiv({ cls: "ote-chip" });
@@ -54,13 +59,18 @@ async function main(): Promise<void> {
       }
     }
 
-    const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
-    folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
-    folderWrap.createEl("input", { attr: { type: "text", placeholder: "path prefix" } });
+    const heatmapEl = sidebar.createDiv({ cls: "ote-heatmap" });
+    const barsEl = sidebar.createDiv({ cls: "ote-bars" });
 
-    const heatmapEl = app.createDiv({ cls: "ote-heatmap" });
-    const barsEl = app.createDiv({ cls: "ote-bars" });
-    const host = app.createDiv({ cls: "ote-timeline-host" });
+    const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
+    folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
+    const folderSelect = folderWrap.createEl("select", { cls: "dropdown" });
+    folderSelect.createEl("option", { text: "All folders", attr: { value: "" } });
+    for (const folder of ["Clippings", "Media", "Notes", "TaskNotes"]) {
+      folderSelect.createEl("option", { text: folder, attr: { value: folder } });
+    }
+
+    const host = main.createDiv({ cls: "ote-timeline-host" });
 
     const now = Date.now();
     const events = [
@@ -105,7 +115,7 @@ async function main(): Promise<void> {
     renderBars(barsEl, events);
 
     const timeline = createTimeline(host, { emptyText: "No activity recorded yet." });
-    timeline.setRows(activityRows(events, ACTIVITY_VIEW.defaultZoom));
+    timeline.setRows(activityRows(events));
 
     document.body.dataset.spans = String(events.length);
   } else {

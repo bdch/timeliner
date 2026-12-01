@@ -42,9 +42,25 @@ A parallel track on the rail. Lanes keep overlapping spans visible.
 
 The colored badge on the rail that carries a type icon. Events use it instead of a dot; point goals use it instead of a plain circle.
 
+## Group header
+
+A month or day divider in the Activity View. The month header carries month and year; the day header carries the date and the event count, or `Today`.
+
 ## Activity View
 
-Secondary view. Renders events as icon anchors with cards on the same vertical rail.
+Secondary view. Renders events as icon anchors with cards on the same vertical rail, grouped by month and day. Uses a two-column layout.
+
+## Sidebar
+
+The right column of the Activity View. Holds the heatmap, the by-type bars, and the folder dropdown.
+
+## Heatmap
+
+A week-aligned grid of 10 weeks by 7 days. Each cell is one local day; intensity uses a purple ramp.
+
+## By-type bars
+
+One row per activity type, with the type color, the count, and a bar scaled to the busiest type.
 
 ## Event
 
