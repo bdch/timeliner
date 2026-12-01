@@ -46,6 +46,7 @@ export interface SpanTimelineOptions {
   readonly axis: readonly TimeBucket[];
   readonly height: number;
   readonly emptyText: string;
+  readonly onAxisClick?: (date: Date) => void;
 }
 
 export interface SpanTimelineHandle {
@@ -148,6 +149,16 @@ export function createSpanTimeline(
   const root = parent.createDiv({ cls: "ote-span-timeline" });
   const gutter = root.createDiv({ cls: "ote-span-gutter" });
   gutter.style.height = `${height}px`;
+
+  if (options.onAxisClick) {
+    gutter.addClass("ote-axis-clickable");
+    gutter.addEventListener("click", (event) => {
+      const rect = gutter.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / Math.max(1, rect.height) ));
+      const date = new Date(fromMs + ratio * rangeMs);
+      options.onAxisClick?.(date);
+    });
+  }
 
   for (const bucket of options.axis) {
     const label = gutter.createDiv({ cls: "ote-axis-label", text: bucket.label });

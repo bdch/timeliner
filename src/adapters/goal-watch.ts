@@ -1,6 +1,7 @@
 import type { App, EventRef, TFile } from "obsidian";
 import { isGoalPath, parseGoalDate } from "./goals.ts";
 import { createActivityEvent, type ActivityEventInput } from "./activity.ts";
+import { wasRecentlyComposed } from "./compose.ts";
 
 export type GoalEventEmitter = (event: ActivityEventInput) => Promise<void>;
 
@@ -84,6 +85,9 @@ export class GoalWatcher {
     this.snapshots.set(file.path, current);
 
     if (!previous) {
+      if (wasRecentlyComposed(file.path)) {
+        return;
+      }
       const meta: Record<string, string | number | boolean> = {};
       for (const key of ["status", "type", "color", "start-date", "end-date", "plan-ende", "showOnTimeline"]) {
         const value = current[key];

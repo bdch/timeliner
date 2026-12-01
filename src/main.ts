@@ -3,6 +3,7 @@ import { ACTIVITY_VIEW, GOALS_VIEW } from "./views/definitions";
 import { ActivityView } from "./views/activity-view";
 import { GoalsView } from "./views/goals-view";
 import { appendActivityEvent } from "./adapters/activity";
+import { composeGoal, composeNote, composeTask } from "./adapters/compose";
 import { GoalWatcher } from "./adapters/goal-watch";
 
 export interface TimelineSettings {
@@ -38,6 +39,30 @@ export default class TimelinePlugin extends Plugin {
       name: "Refresh Activity timeline",
       callback: () => {
         void this.refreshActivityViews();
+      },
+    });
+
+    this.addCommand({
+      id: "create-goal-at-today",
+      name: "Create goal at today",
+      callback: () => {
+        void this.createGoalAtToday();
+      },
+    });
+
+    this.addCommand({
+      id: "create-task-at-today",
+      name: "Create task at today",
+      callback: () => {
+        void this.createTaskAtToday();
+      },
+    });
+
+    this.addCommand({
+      id: "create-note-at-today",
+      name: "Create note at today",
+      callback: () => {
+        void this.createNoteAtToday();
       },
     });
 
@@ -112,6 +137,21 @@ export default class TimelinePlugin extends Plugin {
         await view.refresh();
       }
     }
+  }
+
+  private async createGoalAtToday(): Promise<void> {
+    await composeGoal(this.app, new Date());
+    await this.refreshGoalViews();
+  }
+
+  private async createTaskAtToday(): Promise<void> {
+    await composeTask(this.app, new Date());
+    await this.refreshActivityViews();
+  }
+
+  private async createNoteAtToday(): Promise<void> {
+    await composeNote(this.app, new Date());
+    await this.refreshActivityViews();
   }
 
   private async logSampleActivity(): Promise<void> {

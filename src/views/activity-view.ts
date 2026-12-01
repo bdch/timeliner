@@ -8,6 +8,7 @@ import {
 import { createTimeline, type TimelineRow } from "../engine/render";
 import { zoomLabel, type Zoom } from "../engine/time-axis";
 import { ACTIVITY_VIEW } from "./definitions";
+import { composeNote, composeTask } from "../adapters/compose";
 import {
   activityRows,
   createActivityHeader,
@@ -73,6 +74,16 @@ export class ActivityView extends ItemView {
     this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
     this.renderZoomChips();
 
+    const actions = controls.createDiv({ cls: "ote-actions" });
+    const noteButton = actions.createEl("button", { text: "New note" });
+    noteButton.addEventListener("click", () => {
+      void this.createNote();
+    });
+    const taskButton = actions.createEl("button", { text: "New task" });
+    taskButton.addEventListener("click", () => {
+      void this.createTask();
+    });
+
     const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
     folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
     this.folderInput = folderWrap.createEl("input", {
@@ -132,6 +143,15 @@ export class ActivityView extends ItemView {
     }
   }
 
+  private async createNote(): Promise<void> {
+    await composeNote(this.app, new Date());
+    await this.refresh();
+  }
+
+  private async createTask(): Promise<void> {
+    await composeTask(this.app, new Date());
+    await this.refresh();
+  }
   private filteredEvents(): ActivityEvent[] {
     return this.events.filter((event) => {
       if (this.selectedChip !== "all" && this.selectedChip !== "canvas" && event.type !== this.selectedChip) {

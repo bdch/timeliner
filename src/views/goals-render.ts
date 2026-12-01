@@ -40,6 +40,7 @@ export function renderGoals(
   spans: readonly TimelineSpan[],
   zoom: Zoom,
   eventsByGoal?: Map<string, readonly ActivityEvent[]>,
+  onAxisClick?: (date: Date) => void,
 ): void {
   parent.empty();
 
@@ -53,6 +54,7 @@ export function renderGoals(
     axis,
     height,
     emptyText: "No goals on the timeline yet.",
+    onAxisClick,
   });
 
   const lanes = assignLanes(spans);

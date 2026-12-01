@@ -1,7 +1,8 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
 import { isGoalPath, loadGoalSpans } from "../adapters/goals";
 import { loadActivityEvents, type ActivityEvent } from "../adapters/activity";
-import { zoomLabel } from "../engine/time-axis";
+import { composeGoal } from "../adapters/compose";
+import { zoomLabel, startOf } from "../engine/time-axis";
 import { GOALS_VIEW } from "./definitions";
 import { createGoalsHeader, renderGoals } from "./goals-render";
 import { createTimeline } from "../engine/render";
@@ -86,6 +87,11 @@ export class GoalsView extends ItemView {
     this.contentEl.empty();
   }
 
+  private async createGoal(date: Date): Promise<void> {
+    await composeGoal(this.app, date);
+    await this.refresh();
+  }
+
   async refresh(): Promise<void> {
     if (!this.hostEl || !this.eventsEl) {
       return;
@@ -101,7 +107,10 @@ export class GoalsView extends ItemView {
       ? await this.loadEventsByGoal(spans)
       : undefined;
 
-    renderGoals(this.hostEl, spans, zoom, eventsByGoal);
+    renderGoals(this.hostEl, spans, zoom, eventsByGoal, (date) => {
+      const snapped = startOf(date, zoom);
+      void this.createGoal(snapped);
+    });
 
     if (this.toggleEl) {
       this.toggleEl.setText(this.toggleLabel());

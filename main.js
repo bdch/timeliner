@@ -228,6 +228,15 @@ function createSpanTimeline(parent, options) {
   const root = parent.createDiv({ cls: "ote-span-timeline" });
   const gutter = root.createDiv({ cls: "ote-span-gutter" });
   gutter.style.height = `${height}px`;
+  if (options.onAxisClick) {
+    gutter.addClass("ote-axis-clickable");
+    gutter.addEventListener("click", (event) => {
+      const rect = gutter.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / Math.max(1, rect.height)));
+      const date = new Date(fromMs + ratio * rangeMs);
+      options.onAxisClick?.(date);
+    });
+  }
   for (const bucket of options.axis) {
     const label = gutter.createDiv({ cls: "ote-axis-label", text: bucket.label });
     label.style.top = `${topOf(bucket.start)}px`;
@@ -357,6 +366,158 @@ function formatBucketLabel(date, zoom, locale = "de-DE") {
 }
 function zoomLabel(zoom) {
   return zoom.charAt(0).toUpperCase() + zoom.slice(1);
+}
+
+// src/adapters/compose.ts
+var RECENTLY_COMPOSED = /* @__PURE__ */ new Set();
+function wasRecentlyComposed(path) {
+  return RECENTLY_COMPOSED.has(path);
+}
+function markComposed(path) {
+  RECENTLY_COMPOSED.add(path);
+  setTimeout(() => RECENTLY_COMPOSED.delete(path), 2e3);
+}
+async function composeGoal(app, date, emit = async (event) => {
+  await appendActivityEvent(app, event);
+}) {
+  const folder = "Ziele";
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, folder);
+  const dateText = formatDate(date);
+  const title = `Neues Ziel ${dateText}`;
+  const path = `${folder}/${title}.md`;
+  let body = "";
+  try {
+    if (await adapter.exists("Templates/Ziel Template.md")) {
+      const raw = await adapter.read("Templates/Ziel Template.md");
+      body = stripFrontmatter(raw);
+    }
+  } catch {
+    body = "";
+  }
+  const frontmatter = [
+    "---",
+    "tags:",
+    "  - goal",
+    "  - timeline",
+    `start-date: ${dateText}`,
+    `end-date: ${dateText}`,
+    "color: gray",
+    "status: geplant",
+    "type: range",
+    "showOnTimeline: true",
+    "voraussetzungen: []",
+    "plan-ende:",
+    "progress:",
+    "categories: []",
+    "---",
+    "",
+    body.trim(),
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, frontmatter);
+  await emit(
+    createActivityEvent({
+      type: "note",
+      origin: "manual",
+      title: `Goal created: ${title}`,
+      path,
+      goalPath: path,
+      reason: "goal-created",
+      meta: {
+        "start-date": dateText,
+        "end-date": dateText,
+        status: "geplant"
+      }
+    })
+  );
+  return path;
+}
+async function composeTask(app, date, emit = async (event) => {
+  await appendActivityEvent(app, event);
+}) {
+  const folder = "TaskNotes/Tasks";
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, folder);
+  const dateText = formatDate(date);
+  const title = `Task ${dateText}`;
+  const path = `${folder}/${title}.md`;
+  const content = [
+    "---",
+    "tags:",
+    "  - task",
+    `scheduled: ${dateText}`,
+    "status: open",
+    "---",
+    "",
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, content);
+  await emit(
+    createActivityEvent({
+      type: "task",
+      origin: "manual",
+      title: `Task created: ${title}`,
+      path,
+      reason: "task-created",
+      meta: { scheduled: dateText }
+    })
+  );
+  return path;
+}
+async function composeNote(app, date, emit = async (event) => {
+  await appendActivityEvent(app, event);
+}) {
+  const folder = "Notes";
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, folder);
+  const dateText = formatDate(date);
+  const title = `Note ${dateText}`;
+  const path = `${folder}/${title}.md`;
+  const content = [
+    "---",
+    "tags:",
+    "  - note",
+    `created: ${dateText}`,
+    "---",
+    "",
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, content);
+  await emit(
+    createActivityEvent({
+      type: "note",
+      origin: "manual",
+      title: `Note created: ${title}`,
+      path,
+      reason: "note-created",
+      meta: { created: dateText }
+    })
+  );
+  return path;
+}
+async function ensureFolder(app, folder) {
+  const adapter = app.vault.adapter;
+  const parts = folder.split("/");
+  let current = "";
+  for (const part of parts) {
+    current = current ? `${current}/${part}` : part;
+    if (!await adapter.exists(current)) {
+      await adapter.mkdir(current);
+    }
+  }
+}
+function formatDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function stripFrontmatter(raw) {
+  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
 }
 
 // src/views/activity-render.ts
@@ -523,6 +684,15 @@ var ActivityView = class extends import_obsidian.ItemView {
     this.renderChips();
     this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
     this.renderZoomChips();
+    const actions = controls.createDiv({ cls: "ote-actions" });
+    const noteButton = actions.createEl("button", { text: "New note" });
+    noteButton.addEventListener("click", () => {
+      void this.createNote();
+    });
+    const taskButton = actions.createEl("button", { text: "New task" });
+    taskButton.addEventListener("click", () => {
+      void this.createTask();
+    });
     const folderWrap = controls.createDiv({ cls: "ote-folder-filter" });
     folderWrap.createSpan({ cls: "ote-filter-label", text: "Folder" });
     this.folderInput = folderWrap.createEl("input", {
@@ -568,6 +738,14 @@ var ActivityView = class extends import_obsidian.ItemView {
     if (this.barsEl) {
       renderBars(this.barsEl, filtered);
     }
+  }
+  async createNote() {
+    await composeNote(this.app, /* @__PURE__ */ new Date());
+    await this.refresh();
+  }
+  async createTask() {
+    await composeTask(this.app, /* @__PURE__ */ new Date());
+    await this.refresh();
   }
   filteredEvents() {
     return this.events.filter((event) => {
@@ -807,7 +985,7 @@ var COLOR_VALUES = {
   green: "var(--color-green)",
   orange: "var(--color-orange)"
 };
-function renderGoals(parent, spans, zoom, eventsByGoal) {
+function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
   parent.empty();
   const { from, to } = goalWindow(spans, zoom);
   const axis = generateBuckets(from, to, zoom);
@@ -817,7 +995,8 @@ function renderGoals(parent, spans, zoom, eventsByGoal) {
     to,
     axis,
     height,
-    emptyText: "No goals on the timeline yet."
+    emptyText: "No goals on the timeline yet.",
+    onAxisClick
   });
   const lanes = assignLanes(spans);
   const conflicts = goalConflicts(spans);
@@ -941,6 +1120,10 @@ var GoalsView = class extends import_obsidian2.ItemView {
     this.toggleEl = null;
     this.contentEl.empty();
   }
+  async createGoal(date) {
+    await composeGoal(this.app, date);
+    await this.refresh();
+  }
   async refresh() {
     if (!this.hostEl || !this.eventsEl) {
       return;
@@ -950,7 +1133,10 @@ var GoalsView = class extends import_obsidian2.ItemView {
     const spans = loadGoalSpans(this.app);
     const zoom = GOALS_VIEW.defaultZoom;
     const eventsByGoal = this.plugin.getShowEvents() ? await this.loadEventsByGoal(spans) : void 0;
-    renderGoals(this.hostEl, spans, zoom, eventsByGoal);
+    renderGoals(this.hostEl, spans, zoom, eventsByGoal, (date) => {
+      const snapped = startOf(date, zoom);
+      void this.createGoal(snapped);
+    });
     if (this.toggleEl) {
       this.toggleEl.setText(this.toggleLabel());
     }
@@ -1075,6 +1261,9 @@ var GoalWatcher = class {
     const previous = this.snapshots.get(file.path);
     this.snapshots.set(file.path, current);
     if (!previous) {
+      if (wasRecentlyComposed(file.path)) {
+        return;
+      }
       const meta2 = {};
       for (const key of ["status", "type", "color", "start-date", "end-date", "plan-ende", "showOnTimeline"]) {
         const value = current[key];
@@ -1189,6 +1378,27 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       }
     });
     this.addCommand({
+      id: "create-goal-at-today",
+      name: "Create goal at today",
+      callback: () => {
+        void this.createGoalAtToday();
+      }
+    });
+    this.addCommand({
+      id: "create-task-at-today",
+      name: "Create task at today",
+      callback: () => {
+        void this.createTaskAtToday();
+      }
+    });
+    this.addCommand({
+      id: "create-note-at-today",
+      name: "Create note at today",
+      callback: () => {
+        void this.createNoteAtToday();
+      }
+    });
+    this.addCommand({
       id: "log-sample-activity-event",
       name: "Log sample activity event",
       callback: () => {
@@ -1251,6 +1461,18 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
         await view.refresh();
       }
     }
+  }
+  async createGoalAtToday() {
+    await composeGoal(this.app, /* @__PURE__ */ new Date());
+    await this.refreshGoalViews();
+  }
+  async createTaskAtToday() {
+    await composeTask(this.app, /* @__PURE__ */ new Date());
+    await this.refreshActivityViews();
+  }
+  async createNoteAtToday() {
+    await composeNote(this.app, /* @__PURE__ */ new Date());
+    await this.refreshActivityViews();
   }
   async logSampleActivity() {
     const samples = [
