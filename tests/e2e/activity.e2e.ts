@@ -17,11 +17,6 @@ function activityView() {
   );
 }
 
-async function saveScreenshot(name: string): Promise<void> {
-  mkdirSync(screenshotsDir, { recursive: true });
-  await browser.saveScreenshot(path.join(screenshotsDir, name));
-}
-
 async function countRows(): Promise<number> {
   return browser.execute(() => {
     const view = document.querySelector(
@@ -39,6 +34,11 @@ async function countHeatCells(): Promise<number> {
     if (!view) return 0;
     return view.querySelectorAll(".ote-heat-cell:not(.ote-heat-0)").length;
   });
+}
+
+async function saveScreenshot(name: string): Promise<void> {
+  mkdirSync(screenshotsDir, { recursive: true });
+  await browser.saveScreenshot(path.join(screenshotsDir, name));
 }
 
 describe("Activity view in a real vault", () => {
@@ -83,11 +83,19 @@ describe("Activity view in a real vault", () => {
     });
   });
 
-  it("renders events, filters by type, and shows the heatmap", async () => {
+  it("renders events, heatmap, and by-type bars", async () => {
     await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
 
     await expect(activityView()).toBeDisplayed();
     assert.equal(await countRows(), 3);
+    assert.ok((await countHeatCells()) >= 1);
+
+    await saveScreenshot("activity-view.png");
+  });
+
+  it("filters by type chip", async () => {
+    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await expect(activityView()).toBeDisplayed();
 
     const tasksChip = activityView().$(
       '//div[contains(@class,"ote-chip") and text()="Tasks"]',
@@ -99,8 +107,87 @@ describe("Activity view in a real vault", () => {
       timeoutMsg: "Activity type filter did not apply",
     });
 
-    assert.ok((await countHeatCells()) >= 1);
+    await saveScreenshot("activity-filtered-tasks.png");
 
-    await saveScreenshot("activity-view.png");
+    const allChip = activityView().$(
+      '//div[contains(@class,"ote-chip") and text()="All"]',
+    );
+    await allChip.click();
+
+    await browser.waitUntil(async () => (await countRows()) === 3, {
+      timeout: 5000,
+      timeoutMsg: "Activity filter reset did not apply",
+    });
+  });
+
+  it("filters by folder prefix", async () => {
+    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await expect(activityView()).toBeDisplayed();
+
+    const input = activityView().$("input");
+    await input.setValue("TaskNotes");
+
+    await browser.waitUntil(async () => (await countRows()) === 1, {
+      timeout: 5000,
+      timeoutMsg: "Folder filter did not apply",
+    });
+
+    await saveScreenshot("activity-filtered-folder.png");
+  });
+
+  it("changes zoom", async () => {
+    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await expect(activityView()).toBeDisplayed();
+
+    const zoomText = async () =>
+      browser.execute(() => {
+        const view = document.querySelector(
+          '.workspace-leaf-content[data-type="ote-activity-view"]',
+        );
+        const el = view?.querySelector(".ote-zoom");
+        return el ? el.textContent ?? "" : "";
+      });
+
+    assert.equal(await zoomText(), "Week");
+
+    const dayChip = activityView().$(
+      '//div[contains(@class,"ote-zoom-chips")]//div[contains(@class,"ote-chip") and text()="Day"]',
+    );
+    await dayChip.click();
+
+    await browser.waitUntil(
+      async () => (await zoomText()) === "Day",
+      { timeout: 5000, timeoutMsg: "Zoom label did not update" },
+    );
+
+    await saveScreenshot("activity-zoom.png");
+  });
+
+  it("creates a note and a task from the buttons", async () => {
+    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await expect(activityView()).toBeDisplayed();
+
+    const noteButton = activityView().$("//button[text()='New note']");
+    await noteButton.click();
+
+    const taskButton = activityView().$("//button[text()='New task']");
+    await taskButton.click();
+
+    await browser.waitUntil(
+      async () => {
+        const log = await browser.executeObsidian(async ({ app }) => {
+          const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+          try {
+            return await app.vault.adapter.read(path);
+          } catch {
+            return "";
+          }
+        });
+        return /note-created/.test(log) && /task-created/.test(log);
+      },
+      { timeout: 10_000, timeoutMsg: "Composer events missing" },
+    );
+
+    await saveScreenshot("activity-after-compose.png");
   });
 });

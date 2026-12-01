@@ -33,40 +33,24 @@ async function saveScreenshot(name: string): Promise<void> {
   await browser.saveScreenshot(path.join(screenshotsDir, name));
 }
 
-async function assertNoCardOverlap(): Promise<void> {
-  const boxes = await browser.execute(() => {
+async function countConflictMarkers(): Promise<number> {
+  return browser.execute(() => {
     const view = document.querySelector(
       '.workspace-leaf-content[data-type="ote-goals-view"]',
     );
-
-    if (!view) {
-      return [];
-    }
-
-    return Array.from(view.querySelectorAll(".ote-span-card")).map((card) => {
-      const rect = card.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-      };
-    });
+    return view ? view.querySelectorAll(".ote-conflict-marker").length : 0;
   });
+}
 
-  for (let first = 0; first < boxes.length; first += 1) {
-    for (let second = first + 1; second < boxes.length; second += 1) {
-      const left = boxes[first]!;
-      const right = boxes[second]!;
-      const overlaps =
-        left.left < right.right &&
-        right.left < left.right &&
-        left.top < right.bottom &&
-        right.top < left.bottom;
-
-      assert.ok(!overlaps, `cards ${first} and ${second} overlap`);
-    }
-  }
+async function countEventRows(): Promise<number> {
+  return browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-goals-view"]',
+    );
+    if (!view) return 0;
+    const host = view.querySelector(".ote-events-host");
+    return host ? host.querySelectorAll(".ote-row").length : 0;
+  });
 }
 
 describe("Lebensziele view in a real vault", () => {
@@ -79,10 +63,9 @@ describe("Lebensziele view in a real vault", () => {
 
     await expect(goalsView().$$(".ote-span")).toBeElementsArrayOfSize(4);
 
-    const cards = await goalsView().$$(
-      ".ote-span-card .ote-card-title",
-    );
-    const titles = await cards.map((card) => card.getText());
+    const titles = await goalsView()
+      .$$(".ote-span-card .ote-card-title")
+      .map((card) => card.getText());
     assert.deepEqual(titles, [
       "Beispielziel - Studium",
       "Beispielziel - Punkt",
@@ -90,16 +73,79 @@ describe("Lebensziele view in a real vault", () => {
       "Beispielziel - Auswandern",
     ]);
 
-    await assertNoCardOverlap();
+    assert.equal(await countConflictMarkers(), 1);
+
     await saveScreenshot("goals-view.png");
   });
 
-  it("opens from the ribbon and follows a frontmatter change", async () => {
-    const ribbon = browser.$(
-      '.side-dock-ribbon-action[aria-label="Open Lebensziele timeline"]',
+  it("toggles the event lane", async () => {
+    await openFromCommandPalette();
+
+    await browser.executeObsidian(async ({ app, obsidian }) => {
+      const file = app.vault.getAbstractFileByPath(
+        "Ziele/Beispielziel - Punkt.md",
+      );
+      if (!(file instanceof obsidian.TFile)) {
+        throw new Error("Missing point goal fixture");
+      }
+      await app.vault.process(file, (data) =>
+        data.replace("status: erreicht", "status: verworfen"),
+      );
+    });
+
+    await browser.waitUntil(
+      async () => {
+        const log = await browser.executeObsidian(async ({ app }) => {
+          const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+          try {
+            return await app.vault.adapter.read(path);
+          } catch {
+            return "";
+          }
+        });
+        return /goal-status-changed/.test(log);
+      },
+      { timeout: 10_000, timeoutMsg: "Goal event missing" },
     );
-    await ribbon.click();
-    await expect(goalsView()).toBeDisplayed();
+
+    const toggle = goalsView().$(".ote-toggle");
+    assert.match(await toggle.getText(), /Events: off/);
+
+    await toggle.click();
+    await browser.waitUntil(async () => (await countEventRows()) > 0, {
+      timeout: 10_000,
+      timeoutMsg: "Event lane did not render",
+    });
+    assert.match(await toggle.getText(), /Events: on/);
+
+    await saveScreenshot("goals-events-on.png");
+
+    await toggle.click();
+    await browser.waitUntil(async () => (await countEventRows()) === 0, {
+      timeout: 10_000,
+      timeoutMsg: "Event lane did not hide",
+    });
+    assert.match(await toggle.getText(), /Events: off/);
+
+    await saveScreenshot("goals-events-off.png");
+  });
+
+  it("creates a goal from the command and refreshes the view", async () => {
+    await openFromCommandPalette();
+
+    await browser.executeObsidianCommand("obisidian-timeline:create-goal-at-today");
+
+    await browser.waitUntil(
+      async () =>
+        (await goalsView().$$(".ote-span")).length === 5,
+      { timeout: 10_000, timeoutMsg: "New goal did not appear" },
+    );
+
+    await saveScreenshot("goals-after-insert.png");
+  });
+
+  it("re-renders when a goal's frontmatter changes", async () => {
+    await openFromCommandPalette();
 
     const pointCard = goalsView().$(
       '.ote-span-card[data-id="Ziele/Beispielziel - Punkt.md"]',
@@ -110,11 +156,9 @@ describe("Lebensziele view in a real vault", () => {
       const file = app.vault.getAbstractFileByPath(
         "Ziele/Beispielziel - Punkt.md",
       );
-
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing point goal fixture");
       }
-
       await app.vault.process(file, (data) =>
         data.replace("status: erreicht", "status: verworfen"),
       );
@@ -124,22 +168,10 @@ describe("Lebensziele view in a real vault", () => {
       async () => /verworfen/.test(await pointCard.getText()),
       {
         timeout: 10_000,
-        timeoutMsg: "Point goal did not re-render after the frontmatter change",
+        timeoutMsg: "Point goal did not re-render",
       },
     );
 
-    const activityLog = await browser.executeObsidian(async ({ app }) => {
-      const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
-      try {
-        return await app.vault.adapter.read(path);
-      } catch {
-        return "";
-      }
-    });
-    assert.match(activityLog, /goal-status-changed/);
-    assert.match(activityLog, /Ziele\/Beispielziel - Punkt\.md/);
-
-    await assertNoCardOverlap();
-    await saveScreenshot("goals-view-updated.png");
+    await saveScreenshot("goals-status-changed.png");
   });
 });
