@@ -162,12 +162,14 @@ export default class TimelinePlugin extends Plugin {
         title: "Created note: Lebensziele",
         path: "Ziele/Beispielziel - Studium.md",
         excerpt: "New goal note.",
+        action: "created" as const,
       },
       {
         type: "task" as const,
         origin: "tasks",
         title: "Task completed",
         path: "TaskNotes/Tasks/Beispieltask.md",
+        action: "completed" as const,
       },
       {
         type: "capture" as const,
@@ -175,12 +177,14 @@ export default class TimelinePlugin extends Plugin {
         title: "Captured article",
         path: "Clippings/Example.md",
         excerpt: "Saved for later.",
+        action: "captured" as const,
       },
       {
         type: "canvas" as const,
         origin: "core",
         title: "Updated canvas",
         path: "Media/Map.canvas",
+        action: "edited" as const,
       },
     ];
 

@@ -58,7 +58,7 @@ describe("Cross-view goal audit flow", () => {
             return "";
           }
         });
-        return /goal-status-changed/.test(log);
+        return /"action":"status-changed"/.test(log);
       },
       { timeout: 10_000, timeoutMsg: "Goal audit event missing" },
     );

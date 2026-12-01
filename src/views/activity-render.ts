@@ -1,75 +1,48 @@
 import type { ActivityEvent, ActivityType } from "../adapters/activity";
-import { activityTypeColor } from "../adapters/activity.ts";
-import { createTimeline, type TimelineRow } from "../engine/render.ts";
 import {
-  addZoom,
-  startOf,
-  zoomLabel,
-  type Zoom,
-} from "../engine/time-axis.ts";
+  ACTIVITY_TYPES,
+  compareActivityEvents,
+  eventFolder,
+} from "../adapters/activity.ts";
+import { ACTIVITY_TYPE_META, activityRow } from "../engine/event-card.ts";
+import type {
+  TimelineGroup,
+  TimelineGroupHeader,
+  TimelineRow,
+} from "../engine/render.ts";
+import { addZoom, formatDate, startOf } from "../engine/time-axis.ts";
+
+export interface ActivityTypeGroup {
+  readonly label: string;
+  readonly types: readonly ActivityType[];
+}
+
+export const ACTIVITY_TYPE_GROUPS = {
+  note: { label: ACTIVITY_TYPE_META.note.plural, types: ["note"] },
+  task: { label: ACTIVITY_TYPE_META.task.plural, types: ["task"] },
+  capture: { label: ACTIVITY_TYPE_META.capture.plural, types: ["capture"] },
+  canvas: {
+    label: `${ACTIVITY_TYPE_META.canvas.plural} & ${ACTIVITY_TYPE_META.snippet.plural.toLowerCase()}`,
+    types: ["canvas", "snippet"],
+  },
+} as const satisfies Record<string, ActivityTypeGroup>;
+
+export type ActivityChipId = keyof typeof ACTIVITY_TYPE_GROUPS | "all";
 
 export function createActivityHeader(
   parent: HTMLElement,
   displayText: string,
-  zoom: Zoom,
-): HTMLElement {
+): void {
   const header = parent.createDiv({ cls: "ote-header" });
   header.createEl("h2", { text: displayText });
-  const zoomEl = header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
-  return zoomEl;
 }
 
-export interface ActivityCardFields {
-  readonly eyebrow: string;
-  readonly icon: string;
-  readonly accent: string;
-  readonly meta?: string;
-  readonly excerpt?: string;
-}
-
-const TYPE_EYEBROWS: Record<ActivityType, string> = {
-  note: "Note",
-  task: "Task",
-  capture: "Captured",
-  canvas: "Canvas",
-  snippet: "Snippet",
-};
-
-const REASON_EYEBROWS: Record<string, string> = {
-  "note-created": "Note created",
-  "note-edited": "Note edited",
-  "task-created": "Task created",
-  "task-completed": "Task completed",
-  "task-killed": "Task killed",
-  "goal-created": "Goal created",
-  "goal-reached": "Goal reached",
-  "goal-status-changed": "Goal status changed",
-  "goal-replanned": "Goal replanned",
-  capture: "Captured",
-};
-
-const ORIGIN_EYEBROWS: Record<string, string> = {
-  core: "Core",
-  tasks: "Tasks",
-  clippings: "Clippings",
-  "goal-watch": "Goal watch",
-  manual: "Manual",
-};
-
-export function activityCardFields(event: ActivityEvent): ActivityCardFields {
-  return {
-    eyebrow: eyebrowFor(event),
-    icon: iconFor(event),
-    accent: activityTypeColor(event.type),
-    meta: metaFor(event),
-    excerpt: excerptFor(event),
-  };
-}
-
-export function activityRows(events: readonly ActivityEvent[]): TimelineRow[] {
-  const ordered = [...events].sort(
-    (left, right) =>
-      left.timestamp - right.timestamp || left.id.localeCompare(right.id),
+export function activityGroups(
+  events: readonly ActivityEvent[],
+  now = new Date(),
+): TimelineGroup[] {
+  const ordered = [...events].sort((left, right) =>
+    compareActivityEvents(right, left),
   );
 
   const dayCounts = new Map<number, number>();
@@ -79,52 +52,67 @@ export function activityRows(events: readonly ActivityEvent[]): TimelineRow[] {
     dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
   }
 
-  const todayKey = startOf(new Date(), "day").getTime();
+  const todayKey = startOf(now, "day").getTime();
+  const groups: {
+    month?: TimelineGroupHeader;
+    day?: TimelineGroupHeader;
+    rows: TimelineRow[];
+  }[] = [];
+  let lastMonthKey: number | undefined;
+  let lastDayKey: number | undefined;
+  let current: (typeof groups)[number] | undefined;
 
-  return ordered.map((event) => {
-    const fields = activityCardFields(event);
+  for (const event of ordered) {
     const date = new Date(event.timestamp);
     const dayKey = startOf(date, "day").getTime();
     const monthKey = startOf(date, "month").getTime();
     const dayCount = dayCounts.get(dayKey) ?? 1;
 
-    return {
-      id: event.id,
-      timeLabel: formatEventTime(date),
-      title: event.title,
-      kind: "dot",
-      color: fields.accent,
-      lane: 0,
-      eyebrow: fields.eyebrow,
-      icon: fields.icon,
-      accent: fields.accent,
-      meta: fields.meta,
-      excerpt: fields.excerpt,
-      month: {
-        id: String(monthKey),
-        label: formatMonthLabel(date),
-      },
-      day: {
-        id: String(dayKey),
-        label: formatDayLabel(date),
-        meta:
-          dayKey === todayKey
-            ? "Today"
-            : `${dayCount} event${dayCount === 1 ? "" : "s"}`,
-      },
-    };
-  });
+    if (dayKey !== lastDayKey) {
+      const group: (typeof groups)[number] = {
+        day: {
+          id: `day-${dayKey}`,
+          label: formatDayLabel(date),
+          meta:
+            dayKey === todayKey
+              ? "Today"
+              : `${dayCount} event${dayCount === 1 ? "" : "s"}`,
+        },
+        rows: [],
+      };
+
+      if (monthKey !== lastMonthKey) {
+        group.month = {
+          id: `month-${monthKey}`,
+          label: formatMonthLabel(date),
+        };
+        lastMonthKey = monthKey;
+      }
+
+      groups.push(group);
+      current = group;
+      lastDayKey = dayKey;
+    }
+
+    current?.rows.push(
+      activityRow(
+        event,
+        formatDate(date, { hour: "2-digit", minute: "2-digit" }),
+      ),
+    );
+  }
+
+  return groups;
 }
 
 export function folderOptions(events: readonly ActivityEvent[]): string[] {
   const folders = new Set<string>();
 
   for (const event of events) {
-    const path = event.path ?? event.goalPath;
-    const slash = path?.indexOf("/") ?? -1;
+    const folder = eventFolder(event);
 
-    if (path && slash > 0) {
-      folders.add(path.slice(0, slash));
+    if (folder) {
+      folders.add(folder);
     }
   }
 
@@ -187,16 +175,18 @@ export function heatmapCells(
 export function renderHeatmap(
   parent: HTMLElement,
   events: readonly ActivityEvent[],
+  now = new Date(),
 ): void {
   parent.empty();
   parent.createDiv({
     cls: "ote-heatmap-title",
-    text: "Activity \u00b7 last 10 weeks",
+    text: `Activity \u00b7 last ${HEATMAP_WEEKS} weeks`,
   });
 
   const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
+  grid.style.gridTemplateColumns = `repeat(${HEATMAP_WEEKS}, 1fr)`;
 
-  for (const cell of heatmapCells(events)) {
+  for (const cell of heatmapCells(events, now)) {
     const element = grid.createDiv({ cls: "ote-heat-cell" });
     element.addClass(`ote-heat-${cell.intensity}`);
 
@@ -204,11 +194,11 @@ export function renderHeatmap(
       element.addClass("is-future");
     }
 
-    const label = new Intl.DateTimeFormat("de-DE", {
+    const label = formatDate(cell.date, {
       weekday: "short",
       day: "2-digit",
       month: "short",
-    }).format(cell.date);
+    });
     element.setAttribute(
       "title",
       `${label} \u00b7 ${cell.count} event${cell.count === 1 ? "" : "s"}`,
@@ -223,13 +213,10 @@ export interface BarRow {
   readonly count: number;
 }
 
-const BAR_TYPES: readonly { type: ActivityType; label: string }[] = [
-  { type: "note", label: "Notes" },
-  { type: "task", label: "Tasks" },
-  { type: "capture", label: "Captures" },
-  { type: "canvas", label: "Canvas" },
-  { type: "snippet", label: "Snippets" },
-];
+const BAR_TYPES = ACTIVITY_TYPES.map((type) => ({
+  type,
+  label: ACTIVITY_TYPE_META[type].plural,
+}));
 
 export function barRows(events: readonly ActivityEvent[]): BarRow[] {
   const counts = new Map<ActivityType, number>();
@@ -241,7 +228,7 @@ export function barRows(events: readonly ActivityEvent[]): BarRow[] {
   return BAR_TYPES.map(({ type, label }) => ({
     type,
     label,
-    color: activityTypeColor(type),
+    color: ACTIVITY_TYPE_META[type].color,
     count: counts.get(type) ?? 0,
   }));
 }
@@ -267,103 +254,18 @@ export function renderBars(
   }
 }
 
-function eyebrowFor(event: ActivityEvent): string {
-  const action = event.reason ? REASON_EYEBROWS[event.reason] : undefined;
-  const base = action ?? TYPE_EYEBROWS[event.type];
-
-  if (event.type === "capture") {
-    const origin = ORIGIN_EYEBROWS[event.origin] ?? event.origin;
-    return `${base} \u00b7 ${origin}`;
-  }
-
-  return base;
-}
-
-function iconFor(event: ActivityEvent): string {
-  switch (event.reason) {
-    case "note-created":
-      return "file-plus";
-    case "note-edited":
-      return "pencil";
-    case "task-created":
-      return "list-plus";
-    case "task-completed":
-      return "check";
-    case "task-killed":
-      return "x";
-    case "goal-created":
-      return "flag";
-    case "goal-reached":
-      return "target";
-    case "goal-status-changed":
-    case "goal-replanned":
-      return "refresh-cw";
-    default:
-      break;
-  }
-
-  switch (event.type) {
-    case "note":
-      return "file-text";
-    case "task":
-      return "check-square";
-    case "capture":
-      return "bookmark";
-    case "canvas":
-      return "layout-dashboard";
-    case "snippet":
-      return "scissors";
-    default:
-      return "circle";
-  }
-}
-
-function metaFor(event: ActivityEvent): string | undefined {
-  const parts: string[] = [];
-  const path = event.path ?? event.goalPath;
-
-  if (path) {
-    parts.push(path);
-  }
-
-  if (typeof event.changes === "number" && event.changes > 0) {
-    parts.push(`${event.changes} change${event.changes === 1 ? "" : "s"}`);
-  }
-
-  return parts.length > 0 ? parts.join(" \u00b7 ") : undefined;
-}
-
-function excerptFor(event: ActivityEvent): string | undefined {
-  if (event.excerpt) {
-    return event.excerpt;
-  }
-
-  if (event.reason && REASON_EYEBROWS[event.reason] === undefined) {
-    return event.reason;
-  }
-
-  return undefined;
-}
-
-function formatEventTime(date: Date): string {
-  return new Intl.DateTimeFormat("de-DE", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
 function formatMonthLabel(date: Date): string {
-  return new Intl.DateTimeFormat("de-DE", {
+  return formatDate(date, {
     month: "long",
     year: "numeric",
-  }).format(date);
+  });
 }
 
 function formatDayLabel(date: Date): string {
-  return new Intl.DateTimeFormat("de-DE", {
+  return formatDate(date, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(date);
+  });
 }
 

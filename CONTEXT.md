@@ -24,7 +24,7 @@ A rendered goal interval from `start-date` to `end-date`. Its `kind` is `range` 
 
 ## Card
 
-The shared visual unit for a goal or event: eyebrow, title, meta line, optional excerpt box, and an accent color.
+The shared visual unit for a goal or event: eyebrow, optional icon, title, meta line, optional excerpt box, and an accent color.
 
 ## Status
 
@@ -64,7 +64,15 @@ One row per activity type, with the type color, the count, and a bar scaled to t
 
 ## Event
 
-An append-only record of a transition. Has a type, an origin, a timestamp, a title, and an optional `goalPath`.
+An append-only record of a transition. Has a type, an action, an origin, a timestamp, a title, and an optional `goalPath`.
+
+## Action
+
+The transition recorded by an event: `created`, `edited`, `completed`, `killed`, `reached`, `replanned`, `status-changed`, or `captured`. It comes from the emitter that observed the transition.
+
+## reason
+
+Free-text explanation attached to an event. Legacy action codes are normalised to `action` on read.
 
 ## origin
 

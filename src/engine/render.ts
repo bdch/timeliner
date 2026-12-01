@@ -8,7 +8,6 @@ export interface TimeRange {
 
 export interface CardContent {
   readonly title: string;
-  readonly subtitle?: string;
   readonly eyebrow?: string;
   readonly icon?: string;
   readonly excerpt?: string;
@@ -28,8 +27,12 @@ export interface TimelineRow extends CardContent {
   readonly kind?: "dot" | "segment";
   readonly color?: string;
   readonly lane?: number;
+}
+
+export interface TimelineGroup {
   readonly month?: TimelineGroupHeader;
   readonly day?: TimelineGroupHeader;
+  readonly rows: readonly TimelineRow[];
 }
 
 export interface TimelineOptions {
@@ -38,7 +41,7 @@ export interface TimelineOptions {
 
 export interface TimelineHandle {
   readonly root: HTMLElement;
-  setRows(rows: readonly TimelineRow[]): void;
+  setGroups(groups: readonly TimelineGroup[]): void;
 }
 
 export interface TimelineSpanRow extends CardContent {
@@ -101,59 +104,62 @@ export function createTimeline(
 ): TimelineHandle {
   const root = parent.createDiv({ cls: "ote-timeline" });
   const rowsEl = root.createDiv({ cls: "ote-rows" });
-  rowsEl.setAttribute("role", "list");
 
-  const setRows = (rows: readonly TimelineRow[]): void => {
+  const setGroups = (groups: readonly TimelineGroup[]): void => {
     rowsEl.empty();
 
-    if (rows.length === 0) {
+    const rowCount = groups.reduce(
+      (count, group) => count + group.rows.length,
+      0,
+    );
+
+    if (rowCount === 0) {
       rowsEl.createDiv({ cls: "ote-empty", text: options.emptyText });
       return;
     }
 
-    let lastMonth: string | undefined;
-    let lastDay: string | undefined;
-
-    for (const row of rows) {
-      if (row.month && row.month.id !== lastMonth) {
-        renderGroupHeader(rowsEl, "month", row.month);
-        lastMonth = row.month.id;
-        lastDay = undefined;
+    for (const group of groups) {
+      if (group.month) {
+        renderGroupHeader(rowsEl, "month", group.month);
       }
 
-      if (row.day && row.day.id !== lastDay) {
-        renderGroupHeader(rowsEl, "day", row.day);
-        lastDay = row.day.id;
+      if (group.day) {
+        renderGroupHeader(rowsEl, "day", group.day);
       }
 
-      const rowEl = rowsEl.createDiv({ cls: "ote-row" });
-      rowEl.setAttribute("role", "listitem");
-      rowEl.dataset.id = row.id;
-
-      rowEl.createDiv({ cls: "ote-row-time", text: row.timeLabel });
-
-      const marker = rowEl.createDiv({ cls: "ote-row-marker" });
-      marker.addClass(row.kind === "segment" ? "is-segment" : "is-dot");
-      marker.style.setProperty("--ote-lane", String(row.lane ?? 0));
-
-      if (row.color) {
-        marker.style.setProperty("--ote-color", row.color);
+      for (const row of group.rows) {
+        renderTimelineRow(rowsEl, row);
       }
-
-      if (row.icon && row.kind !== "segment") {
-        marker.addClass("has-icon");
-        const anchor = marker.createDiv({ cls: "ote-row-anchor" });
-        renderIcon(anchor, row.icon);
-      }
-
-      const card = rowEl.createDiv({ cls: "ote-card" });
-      renderCardContent(card, row);
     }
   };
 
-  setRows([]);
+  setGroups([]);
 
-  return { root, setRows };
+  return { root, setGroups };
+}
+
+function renderTimelineRow(parent: HTMLElement, row: TimelineRow): void {
+  const rowEl = parent.createDiv({ cls: "ote-row" });
+  rowEl.dataset.id = row.id;
+
+  rowEl.createDiv({ cls: "ote-row-time", text: row.timeLabel });
+
+  const marker = rowEl.createDiv({ cls: "ote-row-marker" });
+  marker.addClass(row.kind === "segment" ? "is-segment" : "is-dot");
+  marker.style.setProperty("--ote-lane", String(row.lane ?? 0));
+
+  if (row.color) {
+    marker.style.setProperty("--ote-color", row.color);
+  }
+
+  if (row.icon && row.kind !== "segment") {
+    marker.addClass("has-icon");
+    const anchor = marker.createDiv({ cls: "ote-row-anchor" });
+    renderIcon(anchor, row.icon);
+  }
+
+  const card = rowEl.createDiv({ cls: "ote-card" });
+  renderCardContent(card, row);
 }
 
 const LANE_STEP = 16;
@@ -313,7 +319,7 @@ function renderCardContent(card: HTMLElement, content: CardContent): void {
 
   card.createDiv({ cls: "ote-card-title", text: content.title });
 
-  const meta = content.meta ?? content.subtitle;
+  const meta = content.meta;
   if (meta) {
     card.createDiv({ cls: "ote-card-meta", text: meta });
   }

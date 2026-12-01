@@ -44,13 +44,13 @@ async function countRailAnchors(): Promise<number> {
   });
 }
 
-async function countHeatCellsAll(): Promise<number> {
-  return browser.execute(() => {
+async function countHeatCells(selector: string): Promise<number> {
+  return browser.execute((query: string) => {
     const view = document.querySelector(
       '.workspace-leaf-content[data-type="ote-activity-view"]',
     );
-    return view ? view.querySelectorAll(".ote-heat-cell").length : 0;
-  });
+    return view ? view.querySelectorAll(query).length : 0;
+  }, selector);
 }
 
 async function countBarRows(): Promise<number> {
@@ -62,14 +62,8 @@ async function countBarRows(): Promise<number> {
   });
 }
 
-async function countHeatCells(): Promise<number> {
-  return browser.execute(() => {
-    const view = document.querySelector(
-      '.workspace-leaf-content[data-type="ote-activity-view"]',
-    );
-    if (!view) return 0;
-    return view.querySelectorAll(".ote-heat-cell:not(.ote-heat-0)").length;
-  });
+async function countHeatCellsNonZero(): Promise<number> {
+  return countHeatCells(".ote-heat-cell:not(.ote-heat-0)");
 }
 
 async function saveScreenshot(name: string): Promise<void> {
@@ -93,6 +87,7 @@ describe("Activity view in a real vault", () => {
           origin: "core",
           title: "Note A",
           path: "Notes/A.md",
+          action: "created",
         },
         {
           id: "a2",
@@ -101,6 +96,7 @@ describe("Activity view in a real vault", () => {
           origin: "tasks",
           title: "Task B",
           path: "TaskNotes/Tasks/B.md",
+          action: "completed",
         },
         {
           id: "a3",
@@ -109,6 +105,7 @@ describe("Activity view in a real vault", () => {
           origin: "clippings",
           title: "Capture C",
           path: "Clippings/C.md",
+          action: "captured",
         },
       ];
 
@@ -137,9 +134,12 @@ describe("Activity view in a real vault", () => {
     assert.equal(await countGroups(".ote-group-month"), 1);
     assert.ok((await countGroups(".ote-group-day")) >= 1);
     assert.equal(await countRailAnchors(), 3);
-    assert.equal(await countHeatCellsAll(), 70);
-    assert.ok((await countHeatCells()) >= 1);
+    assert.equal(await countHeatCells(".ote-heat-cell"), 70);
+    assert.ok((await countHeatCellsNonZero()) >= 1);
     assert.equal(await countBarRows(), 5);
+    assert.equal(await countGroups(".ote-segmented"), 1);
+    assert.equal(await countGroups(".ote-segment"), 4);
+    assert.equal(await countGroups(".ote-segment.is-active"), 1);
 
     await saveScreenshot("activity-view.png");
   });
@@ -149,7 +149,7 @@ describe("Activity view in a real vault", () => {
     await expect(activityView()).toBeDisplayed();
 
     const tasksChip = activityView().$(
-      '//div[contains(@class,"ote-chip") and text()="Tasks"]',
+      '//button[contains(@class,"ote-chip") and text()="Tasks"]',
     );
     await tasksChip.click();
 
@@ -161,7 +161,7 @@ describe("Activity view in a real vault", () => {
     await saveScreenshot("activity-filtered-tasks.png");
 
     const allChip = activityView().$(
-      '//div[contains(@class,"ote-chip") and text()="All"]',
+      '//button[contains(@class,"ote-chip") and text()="All"]',
     );
     await allChip.click();
 
@@ -195,14 +195,14 @@ describe("Activity view in a real vault", () => {
         const view = document.querySelector(
           '.workspace-leaf-content[data-type="ote-activity-view"]',
         );
-        const el = view?.querySelector(".ote-zoom");
+        const el = view?.querySelector(".ote-segment.is-active");
         return el ? el.textContent ?? "" : "";
       });
 
     assert.equal(await zoomText(), "Week");
 
     const dayChip = activityView().$(
-      '//div[contains(@class,"ote-zoom-chips")]//div[contains(@class,"ote-chip") and text()="Day"]',
+      '//div[contains(@class,"ote-segmented")]//button[text()="Day"]',
     );
     await dayChip.click();
 
@@ -234,7 +234,7 @@ describe("Activity view in a real vault", () => {
             return "";
           }
         });
-        return /note-created/.test(log) && /task-created/.test(log);
+        return /"action":"created"/.test(log) && /Note created/.test(log) && /Task created/.test(log);
       },
       { timeout: 10_000, timeoutMsg: "Composer events missing" },
     );

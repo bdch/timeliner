@@ -67,6 +67,14 @@ export function generateBuckets(
   return buckets;
 }
 
+export function formatDate(
+  date: Date,
+  options: Intl.DateTimeFormatOptions,
+  locale = "de-DE",
+): string {
+  return new Intl.DateTimeFormat(locale, options).format(date);
+}
+
 export function formatBucketLabel(date: Date, zoom: Zoom, locale = "de-DE"): string {
   const options: Intl.DateTimeFormatOptions =
     zoom === "year"
@@ -75,7 +83,7 @@ export function formatBucketLabel(date: Date, zoom: Zoom, locale = "de-DE"): str
         ? { month: "short", year: "numeric" }
         : { day: "2-digit", month: "2-digit" };
 
-  return new Intl.DateTimeFormat(locale, options).format(date);
+  return formatDate(date, options, locale);
 }
 
 export function zoomLabel(zoom: Zoom): string {

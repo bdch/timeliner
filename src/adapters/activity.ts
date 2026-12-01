@@ -7,6 +7,19 @@ export type ActivityType =
   | "canvas"
   | "snippet";
 
+export const ACTIVITY_ACTIONS = [
+  "created",
+  "edited",
+  "completed",
+  "killed",
+  "reached",
+  "replanned",
+  "status-changed",
+  "captured",
+] as const;
+
+export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
+
 export interface ActivityEvent {
   readonly id: string;
   readonly timestamp: number;
@@ -17,6 +30,7 @@ export interface ActivityEvent {
   readonly goalPath?: string;
   readonly excerpt?: string;
   readonly changes?: number;
+  readonly action?: ActivityAction;
   readonly reason?: string;
   readonly meta?: Readonly<Record<string, string | number | boolean>>;
 }
@@ -31,6 +45,7 @@ export interface ActivityEventInput {
   readonly goalPath?: string;
   readonly excerpt?: string;
   readonly changes?: number;
+  readonly action?: ActivityAction;
   readonly reason?: string;
   readonly meta?: Readonly<Record<string, string | number | boolean>>;
 }
@@ -43,13 +58,49 @@ export const ACTIVITY_TYPES: readonly ActivityType[] = [
   "snippet",
 ];
 
-export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
-  note: "Notes",
-  task: "Tasks",
-  capture: "Captures",
-  canvas: "Canvas & snippets",
-  snippet: "Canvas & snippets",
+export function isActivityAction(value: unknown): value is ActivityAction {
+  return (
+    typeof value === "string" &&
+    (ACTIVITY_ACTIONS as readonly string[]).includes(value)
+  );
+}
+
+const LEGACY_REASON_ACTIONS: Record<string, ActivityAction> = {
+  "note-created": "created",
+  "note-edited": "edited",
+  "task-created": "created",
+  "task-completed": "completed",
+  "task-killed": "killed",
+  "goal-created": "created",
+  "goal-reached": "reached",
+  "goal-status-changed": "status-changed",
+  "goal-replanned": "replanned",
+  capture: "captured",
 };
+
+export interface ResolvedActivityAction {
+  readonly action?: ActivityAction;
+  readonly reason?: string;
+}
+
+export function resolveActivityAction(
+  action: ActivityAction | undefined,
+  reason: string | undefined,
+): ResolvedActivityAction {
+  if (action) {
+    const legacyReason =
+      reason && LEGACY_REASON_ACTIONS[reason] ? undefined : reason;
+    return { action, reason: legacyReason };
+  }
+
+  const legacy = reason ? LEGACY_REASON_ACTIONS[reason] : undefined;
+
+  if (legacy) {
+    return { action: legacy, reason: undefined };
+  }
+
+  return { action: undefined, reason };
+}
 
 export function activityLogPath(
   app: App,
@@ -60,6 +111,7 @@ export function activityLogPath(
 
 export function createActivityEvent(input: ActivityEventInput): ActivityEvent {
   const timestamp = input.timestamp ?? Date.now();
+  const resolved = resolveActivityAction(input.action, input.reason);
 
   return {
     id: input.id ?? newId(timestamp),
@@ -71,7 +123,8 @@ export function createActivityEvent(input: ActivityEventInput): ActivityEvent {
     goalPath: input.goalPath,
     excerpt: input.excerpt,
     changes: input.changes,
-    reason: input.reason,
+    action: resolved.action,
+    reason: resolved.reason,
     meta: input.meta,
   };
 }
@@ -99,6 +152,11 @@ export function parseActivityEvent(value: unknown): ActivityEvent | null {
     return null;
   }
 
+  const resolved = resolveActivityAction(
+    isActivityAction(record.action) ? record.action : undefined,
+    typeof record.reason === "string" ? record.reason : undefined,
+  );
+
   return {
     id: record.id,
     timestamp: record.timestamp,
@@ -109,7 +167,8 @@ export function parseActivityEvent(value: unknown): ActivityEvent | null {
     goalPath: typeof record.goalPath === "string" ? record.goalPath : undefined,
     excerpt: typeof record.excerpt === "string" ? record.excerpt : undefined,
     changes: typeof record.changes === "number" ? record.changes : undefined,
-    reason: typeof record.reason === "string" ? record.reason : undefined,
+    action: resolved.action,
+    reason: resolved.reason,
     meta:
       record.meta && typeof record.meta === "object"
         ? (record.meta as Record<string, string | number | boolean>)
@@ -165,7 +224,7 @@ export async function loadActivityEvents(
     }
   }
 
-  return events.sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
+  return events.sort(compareActivityEvents);
 }
 
 export async function appendActivityEvent(
@@ -186,39 +245,46 @@ export async function appendActivityEvent(
   return event;
 }
 
+export function activityEventPath(event: ActivityEvent): string {
+  return event.path ?? event.goalPath ?? "";
+}
+
+export function eventFolder(event: ActivityEvent): string {
+  const path = activityEventPath(event);
+  const slash = path.indexOf("/");
+  return slash > 0 ? path.slice(0, slash) : "";
+}
+
+export function eventMatchesFolder(
+  event: ActivityEvent,
+  folder: string,
+): boolean {
+  return !folder || eventFolder(event) === folder;
+}
+
+export function compareActivityEvents(
+  left: ActivityEvent,
+  right: ActivityEvent,
+): number {
+  return left.timestamp - right.timestamp || left.id.localeCompare(right.id);
+}
+
 export function filterActivityEvents(
   events: readonly ActivityEvent[],
-  type: ActivityType | "all",
+  types: readonly ActivityType[] | "all",
   folder: string,
 ): ActivityEvent[] {
   return events.filter((event) => {
-    if (type !== "all" && event.type !== type) {
+    if (types !== "all" && !types.includes(event.type)) {
       return false;
     }
 
-    if (folder && !(event.path ?? "").startsWith(folder)) {
+    if (!eventMatchesFolder(event, folder)) {
       return false;
     }
 
     return true;
   });
-}
-
-export function activityTypeColor(type: ActivityType): string {
-  switch (type) {
-    case "note":
-      return "var(--color-blue)";
-    case "task":
-      return "var(--color-green)";
-    case "capture":
-      return "var(--color-orange)";
-    case "canvas":
-      return "var(--color-purple)";
-    case "snippet":
-      return "var(--color-pink)";
-    default:
-      return "var(--text-muted)";
-  }
 }
 
 function newId(timestamp: number): string {

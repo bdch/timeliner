@@ -43,6 +43,16 @@ var ACTIVITY_VIEW = {
 var import_obsidian = require("obsidian");
 
 // src/adapters/activity.ts
+var ACTIVITY_ACTIONS = [
+  "created",
+  "edited",
+  "completed",
+  "killed",
+  "reached",
+  "replanned",
+  "status-changed",
+  "captured"
+];
 var ACTIVITY_TYPES = [
   "note",
   "task",
@@ -50,11 +60,38 @@ var ACTIVITY_TYPES = [
   "canvas",
   "snippet"
 ];
+function isActivityAction(value) {
+  return typeof value === "string" && ACTIVITY_ACTIONS.includes(value);
+}
+var LEGACY_REASON_ACTIONS = {
+  "note-created": "created",
+  "note-edited": "edited",
+  "task-created": "created",
+  "task-completed": "completed",
+  "task-killed": "killed",
+  "goal-created": "created",
+  "goal-reached": "reached",
+  "goal-status-changed": "status-changed",
+  "goal-replanned": "replanned",
+  capture: "captured"
+};
+function resolveActivityAction(action, reason) {
+  if (action) {
+    const legacyReason = reason && LEGACY_REASON_ACTIONS[reason] ? void 0 : reason;
+    return { action, reason: legacyReason };
+  }
+  const legacy = reason ? LEGACY_REASON_ACTIONS[reason] : void 0;
+  if (legacy) {
+    return { action: legacy, reason: void 0 };
+  }
+  return { action: void 0, reason };
+}
 function activityLogPath(app, pluginFolder = "obisidian-timeline") {
   return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
 }
 function createActivityEvent(input) {
   const timestamp = input.timestamp ?? Date.now();
+  const resolved = resolveActivityAction(input.action, input.reason);
   return {
     id: input.id ?? newId(timestamp),
     timestamp,
@@ -65,7 +102,8 @@ function createActivityEvent(input) {
     goalPath: input.goalPath,
     excerpt: input.excerpt,
     changes: input.changes,
-    reason: input.reason,
+    action: resolved.action,
+    reason: resolved.reason,
     meta: input.meta
   };
 }
@@ -86,6 +124,10 @@ function parseActivityEvent(value) {
   if (typeof record.origin !== "string" || typeof record.title !== "string") {
     return null;
   }
+  const resolved = resolveActivityAction(
+    isActivityAction(record.action) ? record.action : void 0,
+    typeof record.reason === "string" ? record.reason : void 0
+  );
   return {
     id: record.id,
     timestamp: record.timestamp,
@@ -96,7 +138,8 @@ function parseActivityEvent(value) {
     goalPath: typeof record.goalPath === "string" ? record.goalPath : void 0,
     excerpt: typeof record.excerpt === "string" ? record.excerpt : void 0,
     changes: typeof record.changes === "number" ? record.changes : void 0,
-    reason: typeof record.reason === "string" ? record.reason : void 0,
+    action: resolved.action,
+    reason: resolved.reason,
     meta: record.meta && typeof record.meta === "object" ? record.meta : void 0
   };
 }
@@ -134,7 +177,7 @@ async function loadActivityEvents(app, pathOverride) {
     } catch {
     }
   }
-  return events.sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
+  return events.sort(compareActivityEvents);
 }
 async function appendActivityEvent(app, input, pathOverride) {
   const event = createActivityEvent(input);
@@ -148,21 +191,30 @@ async function appendActivityEvent(app, input, pathOverride) {
 `);
   return event;
 }
-function activityTypeColor(type) {
-  switch (type) {
-    case "note":
-      return "var(--color-blue)";
-    case "task":
-      return "var(--color-green)";
-    case "capture":
-      return "var(--color-orange)";
-    case "canvas":
-      return "var(--color-purple)";
-    case "snippet":
-      return "var(--color-pink)";
-    default:
-      return "var(--text-muted)";
-  }
+function activityEventPath(event) {
+  return event.path ?? event.goalPath ?? "";
+}
+function eventFolder(event) {
+  const path = activityEventPath(event);
+  const slash = path.indexOf("/");
+  return slash > 0 ? path.slice(0, slash) : "";
+}
+function eventMatchesFolder(event, folder) {
+  return !folder || eventFolder(event) === folder;
+}
+function compareActivityEvents(left, right) {
+  return left.timestamp - right.timestamp || left.id.localeCompare(right.id);
+}
+function filterActivityEvents(events, types, folder) {
+  return events.filter((event) => {
+    if (types !== "all" && !types.includes(event.type)) {
+      return false;
+    }
+    if (!eventMatchesFolder(event, folder)) {
+      return false;
+    }
+    return true;
+  });
 }
 function newId(timestamp) {
   const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
@@ -311,46 +363,48 @@ function assignLanes(items) {
 function createTimeline(parent, options) {
   const root = parent.createDiv({ cls: "ote-timeline" });
   const rowsEl = root.createDiv({ cls: "ote-rows" });
-  rowsEl.setAttribute("role", "list");
-  const setRows = (rows) => {
+  const setGroups = (groups) => {
     rowsEl.empty();
-    if (rows.length === 0) {
+    const rowCount = groups.reduce(
+      (count, group) => count + group.rows.length,
+      0
+    );
+    if (rowCount === 0) {
       rowsEl.createDiv({ cls: "ote-empty", text: options.emptyText });
       return;
     }
-    let lastMonth;
-    let lastDay;
-    for (const row of rows) {
-      if (row.month && row.month.id !== lastMonth) {
-        renderGroupHeader(rowsEl, "month", row.month);
-        lastMonth = row.month.id;
-        lastDay = void 0;
+    for (const group of groups) {
+      if (group.month) {
+        renderGroupHeader(rowsEl, "month", group.month);
       }
-      if (row.day && row.day.id !== lastDay) {
-        renderGroupHeader(rowsEl, "day", row.day);
-        lastDay = row.day.id;
+      if (group.day) {
+        renderGroupHeader(rowsEl, "day", group.day);
       }
-      const rowEl = rowsEl.createDiv({ cls: "ote-row" });
-      rowEl.setAttribute("role", "listitem");
-      rowEl.dataset.id = row.id;
-      rowEl.createDiv({ cls: "ote-row-time", text: row.timeLabel });
-      const marker = rowEl.createDiv({ cls: "ote-row-marker" });
-      marker.addClass(row.kind === "segment" ? "is-segment" : "is-dot");
-      marker.style.setProperty("--ote-lane", String(row.lane ?? 0));
-      if (row.color) {
-        marker.style.setProperty("--ote-color", row.color);
+      for (const row of group.rows) {
+        renderTimelineRow(rowsEl, row);
       }
-      if (row.icon && row.kind !== "segment") {
-        marker.addClass("has-icon");
-        const anchor = marker.createDiv({ cls: "ote-row-anchor" });
-        renderIcon(anchor, row.icon);
-      }
-      const card = rowEl.createDiv({ cls: "ote-card" });
-      renderCardContent(card, row);
     }
   };
-  setRows([]);
-  return { root, setRows };
+  setGroups([]);
+  return { root, setGroups };
+}
+function renderTimelineRow(parent, row) {
+  const rowEl = parent.createDiv({ cls: "ote-row" });
+  rowEl.dataset.id = row.id;
+  rowEl.createDiv({ cls: "ote-row-time", text: row.timeLabel });
+  const marker = rowEl.createDiv({ cls: "ote-row-marker" });
+  marker.addClass(row.kind === "segment" ? "is-segment" : "is-dot");
+  marker.style.setProperty("--ote-lane", String(row.lane ?? 0));
+  if (row.color) {
+    marker.style.setProperty("--ote-color", row.color);
+  }
+  if (row.icon && row.kind !== "segment") {
+    marker.addClass("has-icon");
+    const anchor = marker.createDiv({ cls: "ote-row-anchor" });
+    renderIcon(anchor, row.icon);
+  }
+  const card = rowEl.createDiv({ cls: "ote-card" });
+  renderCardContent(card, row);
 }
 var LANE_STEP = 16;
 var SPAN_WIDTH = 10;
@@ -464,7 +518,7 @@ function renderCardContent(card, content) {
     }
   }
   card.createDiv({ cls: "ote-card-title", text: content.title });
-  const meta = content.meta ?? content.subtitle;
+  const meta = content.meta;
   if (meta) {
     card.createDiv({ cls: "ote-card-meta", text: meta });
   }
@@ -532,9 +586,12 @@ function generateBuckets(from, to, zoom, limit = 500) {
   }
   return buckets;
 }
+function formatDate(date, options, locale = "de-DE") {
+  return new Intl.DateTimeFormat(locale, options).format(date);
+}
 function formatBucketLabel(date, zoom, locale = "de-DE") {
   const options = zoom === "year" ? { year: "numeric" } : zoom === "month" ? { month: "short", year: "numeric" } : { day: "2-digit", month: "2-digit" };
-  return new Intl.DateTimeFormat(locale, options).format(date);
+  return formatDate(date, options, locale);
 }
 function zoomLabel(zoom) {
   return zoom.charAt(0).toUpperCase() + zoom.slice(1);
@@ -555,7 +612,7 @@ async function composeGoal(app, date, emit = async (event) => {
   const folder = "Ziele";
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
-  const dateText = formatDate(date);
+  const dateText = formatDate2(date);
   const title = `Neues Ziel ${dateText}`;
   const path = `${folder}/${title}.md`;
   let body = "";
@@ -596,7 +653,7 @@ async function composeGoal(app, date, emit = async (event) => {
       title: `Goal created: ${title}`,
       path,
       goalPath: path,
-      reason: "goal-created",
+      action: "created",
       meta: {
         "start-date": dateText,
         "end-date": dateText,
@@ -612,7 +669,7 @@ async function composeTask(app, date, emit = async (event) => {
   const folder = "TaskNotes/Tasks";
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
-  const dateText = formatDate(date);
+  const dateText = formatDate2(date);
   const title = `Task ${dateText}`;
   const path = `${folder}/${title}.md`;
   const content = [
@@ -633,7 +690,7 @@ async function composeTask(app, date, emit = async (event) => {
       origin: "manual",
       title: `Task created: ${title}`,
       path,
-      reason: "task-created",
+      action: "created",
       meta: { scheduled: dateText }
     })
   );
@@ -645,7 +702,7 @@ async function composeNote(app, date, emit = async (event) => {
   const folder = "Notes";
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
-  const dateText = formatDate(date);
+  const dateText = formatDate2(date);
   const title = `Note ${dateText}`;
   const path = `${folder}/${title}.md`;
   const content = [
@@ -665,7 +722,7 @@ async function composeNote(app, date, emit = async (event) => {
       origin: "manual",
       title: `Note created: ${title}`,
       path,
-      reason: "note-created",
+      action: "created",
       meta: { created: dateText }
     })
   );
@@ -682,7 +739,7 @@ async function ensureFolder(app, folder) {
     }
   }
 }
-function formatDate(date) {
+function formatDate2(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
@@ -692,95 +749,214 @@ function stripFrontmatter(raw) {
   return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
 }
 
-// src/views/activity-render.ts
-function createActivityHeader(parent, displayText, zoom) {
-  const header = parent.createDiv({ cls: "ote-header" });
-  header.createEl("h2", { text: displayText });
-  const zoomEl = header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
-  return zoomEl;
+// src/engine/event-card.ts
+var ACTIVITY_TYPE_META = {
+  note: {
+    plural: "Notes",
+    eyebrow: "Note",
+    icon: "file-text",
+    color: "var(--color-blue)"
+  },
+  task: {
+    plural: "Tasks",
+    eyebrow: "Task",
+    icon: "check-square",
+    color: "var(--color-green)"
+  },
+  capture: {
+    plural: "Captures",
+    eyebrow: "Captured",
+    icon: "bookmark",
+    color: "var(--color-orange)"
+  },
+  canvas: {
+    plural: "Canvas",
+    eyebrow: "Canvas",
+    icon: "layout-dashboard",
+    color: "var(--color-purple)"
+  },
+  snippet: {
+    plural: "Snippets",
+    eyebrow: "Snippet",
+    icon: "scissors",
+    color: "var(--color-pink)"
+  }
+};
+function activityCardContent(event) {
+  return {
+    title: event.title,
+    eyebrow: eyebrowFor(event),
+    icon: iconFor(event),
+    accent: ACTIVITY_TYPE_META[event.type].color,
+    meta: metaFor(event),
+    excerpt: excerptFor(event)
+  };
 }
-var TYPE_EYEBROWS = {
-  note: "Note",
-  task: "Task",
-  capture: "Captured",
-  canvas: "Canvas",
-  snippet: "Snippet"
-};
-var REASON_EYEBROWS = {
-  "note-created": "Note created",
-  "note-edited": "Note edited",
-  "task-created": "Task created",
-  "task-completed": "Task completed",
-  "task-killed": "Task killed",
-  "goal-created": "Goal created",
-  "goal-reached": "Goal reached",
-  "goal-status-changed": "Goal status changed",
-  "goal-replanned": "Goal replanned",
-  capture: "Captured"
-};
-var ORIGIN_EYEBROWS = {
+function activityRow(event, timeLabel) {
+  const card = activityCardContent(event);
+  return {
+    ...card,
+    id: event.id,
+    timeLabel,
+    kind: "dot",
+    color: card.accent,
+    lane: 0
+  };
+}
+var ORIGIN_LABELS = {
   core: "Core",
   tasks: "Tasks",
   clippings: "Clippings",
   "goal-watch": "Goal watch",
   manual: "Manual"
 };
-function activityCardFields(event) {
-  return {
-    eyebrow: eyebrowFor(event),
-    icon: iconFor(event),
-    accent: activityTypeColor(event.type),
-    meta: metaFor(event),
-    excerpt: excerptFor(event)
-  };
+function actionLabel(action) {
+  return action === "status-changed" ? "status changed" : action;
 }
-function activityRows(events) {
+function eyebrowFor(event) {
+  if (event.type === "capture") {
+    const origin = ORIGIN_LABELS[event.origin] ?? event.origin;
+    return `${ACTIVITY_TYPE_META.capture.eyebrow} \xB7 ${origin}`;
+  }
+  const noun = event.goalPath ? "Goal" : ACTIVITY_TYPE_META[event.type].eyebrow;
+  const label = event.action ? actionLabel(event.action) : void 0;
+  return label ? `${noun} ${label}` : noun;
+}
+function iconFor(event) {
+  switch (event.action) {
+    case "created":
+      if (event.goalPath) {
+        return "flag";
+      }
+      return event.type === "task" ? "list-plus" : "file-plus";
+    case "edited":
+      return "pencil";
+    case "completed":
+      return "check";
+    case "killed":
+      return "x";
+    case "reached":
+      return "target";
+    case "status-changed":
+    case "replanned":
+      return "refresh-cw";
+    case "captured":
+      return "bookmark";
+    default:
+      return ACTIVITY_TYPE_META[event.type].icon;
+  }
+}
+function metaFor(event) {
+  const parts = [];
+  const path = activityEventPath(event);
+  if (path) {
+    parts.push(path);
+  }
+  const transition = transitionFor(event);
+  if (transition) {
+    parts.push(transition);
+  }
+  if (typeof event.changes === "number" && event.changes > 0) {
+    parts.push(`${event.changes} change${event.changes === 1 ? "" : "s"}`);
+  }
+  if (parts.length === 0) {
+    parts.push(ORIGIN_LABELS[event.origin] ?? event.origin);
+  }
+  return parts.length > 0 ? parts.join(" \xB7 ") : void 0;
+}
+var TRANSITION_PAIRS = [
+  ["status_before", "status_after"],
+  ["path_before", "path_after"],
+  ["plan_ende_before", "plan_ende_after"],
+  ["start_date_before", "start_date_after"],
+  ["end_date_before", "end_date_after"]
+];
+function transitionFor(event) {
+  const meta = event.meta;
+  if (!meta) {
+    return void 0;
+  }
+  for (const [beforeKey, afterKey] of TRANSITION_PAIRS) {
+    const before = meta[beforeKey];
+    const after = meta[afterKey];
+    if (typeof before === "string" && typeof after === "string" && before.trim() !== "" && after.trim() !== "" && before !== after) {
+      return `${before} \u2192 ${after}`;
+    }
+  }
+  return void 0;
+}
+function excerptFor(event) {
+  return event.excerpt ?? event.reason;
+}
+
+// src/views/activity-render.ts
+var ACTIVITY_TYPE_GROUPS = {
+  note: { label: ACTIVITY_TYPE_META.note.plural, types: ["note"] },
+  task: { label: ACTIVITY_TYPE_META.task.plural, types: ["task"] },
+  capture: { label: ACTIVITY_TYPE_META.capture.plural, types: ["capture"] },
+  canvas: {
+    label: `${ACTIVITY_TYPE_META.canvas.plural} & ${ACTIVITY_TYPE_META.snippet.plural.toLowerCase()}`,
+    types: ["canvas", "snippet"]
+  }
+};
+function createActivityHeader(parent, displayText) {
+  const header = parent.createDiv({ cls: "ote-header" });
+  header.createEl("h2", { text: displayText });
+}
+function activityGroups(events, now = /* @__PURE__ */ new Date()) {
   const ordered = [...events].sort(
-    (left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id)
+    (left, right) => compareActivityEvents(right, left)
   );
   const dayCounts = /* @__PURE__ */ new Map();
   for (const event of ordered) {
     const key = startOf(new Date(event.timestamp), "day").getTime();
     dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
   }
-  const todayKey = startOf(/* @__PURE__ */ new Date(), "day").getTime();
-  return ordered.map((event) => {
-    const fields = activityCardFields(event);
+  const todayKey = startOf(now, "day").getTime();
+  const groups = [];
+  let lastMonthKey;
+  let lastDayKey;
+  let current;
+  for (const event of ordered) {
     const date = new Date(event.timestamp);
     const dayKey = startOf(date, "day").getTime();
     const monthKey = startOf(date, "month").getTime();
     const dayCount = dayCounts.get(dayKey) ?? 1;
-    return {
-      id: event.id,
-      timeLabel: formatEventTime(date),
-      title: event.title,
-      kind: "dot",
-      color: fields.accent,
-      lane: 0,
-      eyebrow: fields.eyebrow,
-      icon: fields.icon,
-      accent: fields.accent,
-      meta: fields.meta,
-      excerpt: fields.excerpt,
-      month: {
-        id: String(monthKey),
-        label: formatMonthLabel(date)
-      },
-      day: {
-        id: String(dayKey),
-        label: formatDayLabel(date),
-        meta: dayKey === todayKey ? "Today" : `${dayCount} event${dayCount === 1 ? "" : "s"}`
+    if (dayKey !== lastDayKey) {
+      const group = {
+        day: {
+          id: `day-${dayKey}`,
+          label: formatDayLabel(date),
+          meta: dayKey === todayKey ? "Today" : `${dayCount} event${dayCount === 1 ? "" : "s"}`
+        },
+        rows: []
+      };
+      if (monthKey !== lastMonthKey) {
+        group.month = {
+          id: `month-${monthKey}`,
+          label: formatMonthLabel(date)
+        };
+        lastMonthKey = monthKey;
       }
-    };
-  });
+      groups.push(group);
+      current = group;
+      lastDayKey = dayKey;
+    }
+    current?.rows.push(
+      activityRow(
+        event,
+        formatDate(date, { hour: "2-digit", minute: "2-digit" })
+      )
+    );
+  }
+  return groups;
 }
 function folderOptions(events) {
   const folders = /* @__PURE__ */ new Set();
   for (const event of events) {
-    const path = event.path ?? event.goalPath;
-    const slash = path?.indexOf("/") ?? -1;
-    if (path && slash > 0) {
-      folders.add(path.slice(0, slash));
+    const folder = eventFolder(event);
+    if (folder) {
+      folders.add(folder);
     }
   }
   return [...folders].sort((left, right) => left.localeCompare(right));
@@ -817,37 +993,35 @@ function heatmapCells(events, now = /* @__PURE__ */ new Date()) {
   }
   return cells;
 }
-function renderHeatmap(parent, events) {
+function renderHeatmap(parent, events, now = /* @__PURE__ */ new Date()) {
   parent.empty();
   parent.createDiv({
     cls: "ote-heatmap-title",
-    text: "Activity \xB7 last 10 weeks"
+    text: `Activity \xB7 last ${HEATMAP_WEEKS} weeks`
   });
   const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
-  for (const cell of heatmapCells(events)) {
+  grid.style.gridTemplateColumns = `repeat(${HEATMAP_WEEKS}, 1fr)`;
+  for (const cell of heatmapCells(events, now)) {
     const element = grid.createDiv({ cls: "ote-heat-cell" });
     element.addClass(`ote-heat-${cell.intensity}`);
     if (cell.future) {
       element.addClass("is-future");
     }
-    const label = new Intl.DateTimeFormat("de-DE", {
+    const label = formatDate(cell.date, {
       weekday: "short",
       day: "2-digit",
       month: "short"
-    }).format(cell.date);
+    });
     element.setAttribute(
       "title",
       `${label} \xB7 ${cell.count} event${cell.count === 1 ? "" : "s"}`
     );
   }
 }
-var BAR_TYPES = [
-  { type: "note", label: "Notes" },
-  { type: "task", label: "Tasks" },
-  { type: "capture", label: "Captures" },
-  { type: "canvas", label: "Canvas" },
-  { type: "snippet", label: "Snippets" }
-];
+var BAR_TYPES = ACTIVITY_TYPES.map((type) => ({
+  type,
+  label: ACTIVITY_TYPE_META[type].plural
+}));
 function barRows(events) {
   const counts = /* @__PURE__ */ new Map();
   for (const event of events) {
@@ -856,7 +1030,7 @@ function barRows(events) {
   return BAR_TYPES.map(({ type, label }) => ({
     type,
     label,
-    color: activityTypeColor(type),
+    color: ACTIVITY_TYPE_META[type].color,
     count: counts.get(type) ?? 0
   }));
 }
@@ -875,99 +1049,24 @@ function renderBars(parent, events) {
     fill.style.setProperty("--ote-bar-color", row.color);
   }
 }
-function eyebrowFor(event) {
-  const action = event.reason ? REASON_EYEBROWS[event.reason] : void 0;
-  const base = action ?? TYPE_EYEBROWS[event.type];
-  if (event.type === "capture") {
-    const origin = ORIGIN_EYEBROWS[event.origin] ?? event.origin;
-    return `${base} \xB7 ${origin}`;
-  }
-  return base;
-}
-function iconFor(event) {
-  switch (event.reason) {
-    case "note-created":
-      return "file-plus";
-    case "note-edited":
-      return "pencil";
-    case "task-created":
-      return "list-plus";
-    case "task-completed":
-      return "check";
-    case "task-killed":
-      return "x";
-    case "goal-created":
-      return "flag";
-    case "goal-reached":
-      return "target";
-    case "goal-status-changed":
-    case "goal-replanned":
-      return "refresh-cw";
-    default:
-      break;
-  }
-  switch (event.type) {
-    case "note":
-      return "file-text";
-    case "task":
-      return "check-square";
-    case "capture":
-      return "bookmark";
-    case "canvas":
-      return "layout-dashboard";
-    case "snippet":
-      return "scissors";
-    default:
-      return "circle";
-  }
-}
-function metaFor(event) {
-  const parts = [];
-  const path = event.path ?? event.goalPath;
-  if (path) {
-    parts.push(path);
-  }
-  if (typeof event.changes === "number" && event.changes > 0) {
-    parts.push(`${event.changes} change${event.changes === 1 ? "" : "s"}`);
-  }
-  return parts.length > 0 ? parts.join(" \xB7 ") : void 0;
-}
-function excerptFor(event) {
-  if (event.excerpt) {
-    return event.excerpt;
-  }
-  if (event.reason && REASON_EYEBROWS[event.reason] === void 0) {
-    return event.reason;
-  }
-  return void 0;
-}
-function formatEventTime(date) {
-  return new Intl.DateTimeFormat("de-DE", {
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date);
-}
 function formatMonthLabel(date) {
-  return new Intl.DateTimeFormat("de-DE", {
+  return formatDate(date, {
     month: "long",
     year: "numeric"
-  }).format(date);
+  });
 }
 function formatDayLabel(date) {
-  return new Intl.DateTimeFormat("de-DE", {
+  return formatDate(date, {
     weekday: "short",
     day: "numeric",
     month: "short"
-  }).format(date);
+  });
 }
 
 // src/views/activity-view.ts
 var TYPE_CHIPS = [
   { label: "All", value: "all" },
-  { label: "Notes", value: "note" },
-  { label: "Tasks", value: "task" },
-  { label: "Captures", value: "capture" },
-  { label: "Canvas & snippets", value: "canvas" }
+  ...Object.keys(ACTIVITY_TYPE_GROUPS).map((id) => ({ label: ACTIVITY_TYPE_GROUPS[id].label, value: id }))
 ];
 var ZOOM_WINDOW_MS = {
   day: 864e5,
@@ -978,15 +1077,17 @@ var ZOOM_WINDOW_MS = {
 var ActivityView = class extends import_obsidian.ItemView {
   hostEl = null;
   timeline = null;
-  zoomEl = null;
   chipsEl = null;
-  zoomChipsEl = null;
+  zoomControlEl = null;
+  chipButtons = /* @__PURE__ */ new Map();
+  zoomButtons = /* @__PURE__ */ new Map();
   folderDropdown = null;
   heatmapEl = null;
   barsEl = null;
   events = [];
   selectedChip = "all";
   folderFilter = "";
+  folderOptionsCache = [];
   zoom = ACTIVITY_VIEW.defaultZoom;
   constructor(leaf) {
     super(leaf);
@@ -1006,12 +1107,16 @@ var ActivityView = class extends import_obsidian.ItemView {
     const layout = this.contentEl.createDiv({ cls: "ote-activity-layout" });
     const main = layout.createDiv({ cls: "ote-activity-main" });
     const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
-    this.zoomEl = createActivityHeader(main, ACTIVITY_VIEW.displayText, this.zoom);
+    createActivityHeader(main, ACTIVITY_VIEW.displayText);
     const controls = main.createDiv({ cls: "ote-activity-controls" });
     this.chipsEl = controls.createDiv({ cls: "ote-chips" });
-    this.renderChips();
-    this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
-    this.renderZoomChips();
+    this.chipsEl.setAttribute("role", "group");
+    this.chipsEl.setAttribute("aria-label", "Type");
+    this.createChips();
+    this.zoomControlEl = controls.createDiv({ cls: "ote-segmented" });
+    this.zoomControlEl.setAttribute("role", "group");
+    this.zoomControlEl.setAttribute("aria-label", "Zoom");
+    this.createZoomControl();
     const actions = controls.createDiv({ cls: "ote-actions" });
     const noteButton = actions.createEl("button", { text: "New note" });
     noteButton.addEventListener("click", () => {
@@ -1026,6 +1131,7 @@ var ActivityView = class extends import_obsidian.ItemView {
     const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
     folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
     this.folderDropdown = new import_obsidian.DropdownComponent(folderWrap);
+    this.folderDropdown.selectEl.setAttribute("aria-label", "Folder");
     this.folderDropdown.onChange((value) => {
       this.folderFilter = value;
       void this.refresh();
@@ -1054,31 +1160,35 @@ var ActivityView = class extends import_obsidian.ItemView {
   async onClose() {
     this.hostEl = null;
     this.timeline = null;
+    this.chipsEl = null;
+    this.zoomControlEl = null;
+    this.chipButtons.clear();
+    this.zoomButtons.clear();
     this.folderDropdown = null;
+    this.folderOptionsCache = [];
     this.contentEl.empty();
   }
   async refresh() {
     this.events = await loadActivityEvents(this.app);
     this.renderFolderOptions();
-    if (this.zoomEl) {
-      this.zoomEl.textContent = zoomLabel(this.zoom);
-    }
-    if (this.chipsEl) {
-      this.renderChips();
-    }
-    if (this.zoomChipsEl) {
-      this.renderZoomChips();
-    }
+    this.syncChips();
+    this.syncZoomControl();
     const filtered = this.filteredEvents();
     const visible = this.zoomedEvents(filtered);
+    const sidebarEvents = filterActivityEvents(
+      this.events,
+      "all",
+      this.folderFilter
+    );
+    const now = /* @__PURE__ */ new Date();
     if (this.timeline) {
-      this.timeline.setRows(activityRows(visible));
+      this.timeline.setGroups(activityGroups(visible, now));
     }
     if (this.heatmapEl) {
-      renderHeatmap(this.heatmapEl, filtered);
+      renderHeatmap(this.heatmapEl, sidebarEvents, now);
     }
     if (this.barsEl) {
-      renderBars(this.barsEl, filtered);
+      renderBars(this.barsEl, sidebarEvents);
     }
   }
   async createNote() {
@@ -1090,18 +1200,14 @@ var ActivityView = class extends import_obsidian.ItemView {
     await this.refresh();
   }
   filteredEvents() {
-    return this.events.filter((event) => {
-      if (this.selectedChip !== "all" && this.selectedChip !== "canvas" && event.type !== this.selectedChip) {
-        return false;
-      }
-      if (this.selectedChip === "canvas" && event.type !== "canvas" && event.type !== "snippet") {
-        return false;
-      }
-      if (this.folderFilter && !(event.path ?? "").startsWith(this.folderFilter)) {
-        return false;
-      }
-      return true;
-    });
+    if (this.selectedChip === "all") {
+      return filterActivityEvents(this.events, "all", this.folderFilter);
+    }
+    return filterActivityEvents(
+      this.events,
+      ACTIVITY_TYPE_GROUPS[this.selectedChip].types,
+      this.folderFilter
+    );
   }
   zoomedEvents(events) {
     if (events.length === 0) {
@@ -1119,6 +1225,11 @@ var ActivityView = class extends import_obsidian.ItemView {
     if (this.folderFilter && !folders.includes(this.folderFilter)) {
       this.folderFilter = "";
     }
+    if (sameStrings(folders, this.folderOptionsCache)) {
+      this.folderDropdown.setValue(this.folderFilter);
+      return;
+    }
+    this.folderOptionsCache = folders;
     this.folderDropdown.selectEl.empty();
     this.folderDropdown.addOption("", "All folders");
     for (const folder of folders) {
@@ -1126,41 +1237,67 @@ var ActivityView = class extends import_obsidian.ItemView {
     }
     this.folderDropdown.setValue(this.folderFilter);
   }
-  renderChips() {
+  createChips() {
     if (!this.chipsEl) {
       return;
     }
-    this.chipsEl.empty();
+    this.chipButtons.clear();
     for (const chip of TYPE_CHIPS) {
-      const button = this.chipsEl.createDiv({ cls: "ote-chip" });
-      button.setText(chip.label);
-      if (chip.value === this.selectedChip) {
-        button.addClass("is-active");
-      }
-      button.addEventListener("click", () => {
-        this.selectedChip = chip.value;
-        this.refresh();
-      });
+      this.chipButtons.set(
+        chip.value,
+        createChoiceButton(this.chipsEl, "ote-chip", chip.label, () => {
+          this.selectedChip = chip.value;
+          void this.refresh();
+        })
+      );
+    }
+    this.syncChips();
+  }
+  syncChips() {
+    for (const [value, button] of this.chipButtons) {
+      setChoiceState(button, value === this.selectedChip);
     }
   }
-  renderZoomChips() {
-    if (!this.zoomChipsEl) {
+  createZoomControl() {
+    if (!this.zoomControlEl) {
       return;
     }
-    this.zoomChipsEl.empty();
+    this.zoomButtons.clear();
     for (const zoom of ["day", "week", "month", "year"]) {
-      const button = this.zoomChipsEl.createDiv({ cls: "ote-chip" });
-      button.setText(zoom.charAt(0).toUpperCase() + zoom.slice(1));
-      if (zoom === this.zoom) {
-        button.addClass("is-active");
-      }
-      button.addEventListener("click", () => {
-        this.zoom = zoom;
-        this.refresh();
-      });
+      this.zoomButtons.set(
+        zoom,
+        createChoiceButton(
+          this.zoomControlEl,
+          "ote-segment",
+          zoomLabel(zoom),
+          () => {
+            this.zoom = zoom;
+            void this.refresh();
+          }
+        )
+      );
+    }
+    this.syncZoomControl();
+  }
+  syncZoomControl() {
+    for (const [zoom, button] of this.zoomButtons) {
+      setChoiceState(button, zoom === this.zoom);
     }
   }
 };
+function createChoiceButton(parent, cls, label, onSelect) {
+  const button = parent.createEl("button", { cls, text: label });
+  button.setAttribute("type", "button");
+  button.addEventListener("click", onSelect);
+  return button;
+}
+function setChoiceState(button, active) {
+  button.setAttribute("aria-pressed", String(active));
+  button.toggleClass("is-active", active);
+}
+function sameStrings(left, right) {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
 
 // src/views/goals-view.ts
 var import_obsidian2 = require("obsidian");
@@ -1242,6 +1379,7 @@ function parseGoalNote(note) {
     title: note.basename,
     start,
     end,
+    endExplicit: rawEnd !== null,
     plannedEnd: parseGoalDate(frontmatter["plan-ende"]) ?? void 0,
     status,
     color: colorForStatus(status),
@@ -1365,6 +1503,10 @@ function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
 }
 function toRow(span, lane, events, conflictWith) {
   const dates = span.kind === "point" ? formatBucketLabel(span.start, "month") : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
+  const deviation = span.status === "erreicht" && span.plannedEnd && span.endExplicit ? Math.round(
+    (span.end.getTime() - span.plannedEnd.getTime()) / 864e5
+  ) : void 0;
+  const meta = deviation === void 0 ? dates : `${dates} \xB7 ${deviation > 0 ? "+" : ""}${deviation} days`;
   const tooltip = events && events.length > 0 ? `${span.title}
 ${events.map((event) => event.title).join("\n")}` : span.title;
   return {
@@ -1373,7 +1515,7 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
     eyebrow: span.status,
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
-    meta: dates,
+    meta,
     tooltip,
     start: span.start,
     end: span.end,
@@ -1535,29 +1677,21 @@ var GoalsView = class extends import_obsidian2.ItemView {
     const timeline = createTimeline(this.eventsEl, {
       emptyText: "No goal events yet."
     });
-    timeline.setRows(
-      goalEvents.map((event) => {
-        const fields = activityCardFields(event);
-        return {
-          id: event.id,
-          timeLabel: new Intl.DateTimeFormat("de-DE", {
-            day: "2-digit",
-            month: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit"
-          }).format(new Date(event.timestamp)),
-          title: event.title,
-          kind: "dot",
-          color: fields.accent,
-          lane: 0,
-          eyebrow: fields.eyebrow,
-          icon: fields.icon,
-          accent: fields.accent,
-          meta: fields.meta,
-          excerpt: fields.excerpt
-        };
-      })
-    );
+    timeline.setGroups([
+      {
+        rows: goalEvents.map(
+          (event) => activityRow(
+            event,
+            formatDate(new Date(event.timestamp), {
+              day: "2-digit",
+              month: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit"
+            })
+          )
+        )
+      }
+    ]);
   }
 };
 
@@ -1644,7 +1778,7 @@ var GoalWatcher = class {
           origin: "goal-watch",
           title: `Goal created: ${file.basename}`,
           goalPath: file.path,
-          reason: "goal-created",
+          action: "created",
           meta: meta2
         })
       );
@@ -1698,7 +1832,7 @@ var GoalWatcher = class {
           origin: "goal-watch",
           title: reached ? `Goal reached: ${file.basename}` : `Goal status changed: ${file.basename}`,
           goalPath: file.path,
-          reason: reached ? "goal-reached" : "goal-status-changed",
+          action: reached ? "reached" : "status-changed",
           meta: eventMeta
         })
       );
@@ -1710,7 +1844,7 @@ var GoalWatcher = class {
           origin: "goal-watch",
           title: `Goal replanned: ${file.basename}`,
           goalPath: file.path,
-          reason: "goal-replanned",
+          action: "replanned",
           meta: { ...meta }
         })
       );
@@ -1848,26 +1982,30 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
         origin: "core",
         title: "Created note: Lebensziele",
         path: "Ziele/Beispielziel - Studium.md",
-        excerpt: "New goal note."
+        excerpt: "New goal note.",
+        action: "created"
       },
       {
         type: "task",
         origin: "tasks",
         title: "Task completed",
-        path: "TaskNotes/Tasks/Beispieltask.md"
+        path: "TaskNotes/Tasks/Beispieltask.md",
+        action: "completed"
       },
       {
         type: "capture",
         origin: "clippings",
         title: "Captured article",
         path: "Clippings/Example.md",
-        excerpt: "Saved for later."
+        excerpt: "Saved for later.",
+        action: "captured"
       },
       {
         type: "canvas",
         origin: "core",
         title: "Updated canvas",
-        path: "Media/Map.canvas"
+        path: "Media/Map.canvas",
+        action: "edited"
       }
     ];
     for (const sample of samples) {

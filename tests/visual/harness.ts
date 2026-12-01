@@ -5,14 +5,13 @@ import {
 import { createActivityEvent } from "../../src/adapters/activity";
 import { createGoalsHeader, renderGoals } from "../../src/views/goals-render";
 import {
-  activityRows,
+  activityGroups,
   createActivityHeader,
   renderBars,
   renderHeatmap,
 } from "../../src/views/activity-render";
 import { GOALS_VIEW, ACTIVITY_VIEW } from "../../src/views/definitions";
 import { createTimeline } from "../../src/engine/render";
-import { zoomLabel } from "../../src/engine/time-axis";
 import { installObsidianDom } from "./dom";
 
 interface FixtureGoal {
@@ -38,24 +37,31 @@ async function main(): Promise<void> {
     const main = layout.createDiv({ cls: "ote-activity-main" });
     const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
 
-    createActivityHeader(main, ACTIVITY_VIEW.displayText, ACTIVITY_VIEW.defaultZoom);
+    createActivityHeader(main, ACTIVITY_VIEW.displayText);
 
     const controls = main.createDiv({ cls: "ote-activity-controls" });
     const chips = controls.createDiv({ cls: "ote-chips" });
     for (const label of ["All", "Notes", "Tasks", "Captures", "Canvas & snippets"]) {
-      const chip = chips.createDiv({ cls: "ote-chip" });
-      chip.textContent = label;
+      const chip = chips.createEl("button", { cls: "ote-chip", text: label });
+      chip.setAttribute("type", "button");
+      chip.setAttribute("aria-pressed", String(label === "All"));
       if (label === "All") {
         chip.addClass("is-active");
       }
     }
 
-    const zoomChips = controls.createDiv({ cls: "ote-zoom-chips" });
+    const zoomControl = controls.createDiv({ cls: "ote-segmented" });
+    zoomControl.setAttribute("role", "group");
+    zoomControl.setAttribute("aria-label", "Zoom");
     for (const label of ["Day", "Week", "Month", "Year"]) {
-      const chip = zoomChips.createDiv({ cls: "ote-chip" });
-      chip.textContent = label;
+      const segment = zoomControl.createEl("button", {
+        cls: "ote-segment",
+        text: label,
+      });
+      segment.setAttribute("type", "button");
+      segment.setAttribute("aria-pressed", String(label === "Week"));
       if (label === "Week") {
-        chip.addClass("is-active");
+        segment.addClass("is-active");
       }
     }
 
@@ -80,7 +86,7 @@ async function main(): Promise<void> {
         title: "Note A",
         path: "Notes/A.md",
         timestamp: now - 1000,
-        reason: "note-edited",
+        action: "edited",
         changes: 3,
         excerpt:
           "The first line of the edited section shows here, with the changed text visible in context.",
@@ -91,7 +97,7 @@ async function main(): Promise<void> {
         title: "Task B",
         path: "TaskNotes/Tasks/B.md",
         timestamp: now - 2000,
-        reason: "task-completed",
+        action: "completed",
       }),
       createActivityEvent({
         type: "capture",
@@ -115,7 +121,7 @@ async function main(): Promise<void> {
     renderBars(barsEl, events);
 
     const timeline = createTimeline(host, { emptyText: "No activity recorded yet." });
-    timeline.setRows(activityRows(events));
+    timeline.setGroups(activityGroups(events));
 
     document.body.dataset.spans = String(events.length);
   } else {

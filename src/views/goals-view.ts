@@ -2,10 +2,10 @@ import { ItemView, WorkspaceLeaf } from "obsidian";
 import { isGoalPath, loadGoalSpans } from "../adapters/goals";
 import { loadActivityEvents, type ActivityEvent } from "../adapters/activity";
 import { composeGoal } from "../adapters/compose";
-import { zoomLabel, startOf } from "../engine/time-axis";
+import { formatDate, zoomLabel, startOf } from "../engine/time-axis";
+import { activityRow } from "../engine/event-card";
 import { GOALS_VIEW } from "./definitions";
 import { createGoalsHeader, renderGoals } from "./goals-render";
-import { activityCardFields } from "./activity-render";
 import { createTimeline } from "../engine/render";
 import type TimelinePlugin from "../main";
 
@@ -166,29 +166,20 @@ export class GoalsView extends ItemView {
       emptyText: "No goal events yet.",
     });
 
-    timeline.setRows(
-      goalEvents.map((event) => {
-        const fields = activityCardFields(event);
-
-        return {
-          id: event.id,
-          timeLabel: new Intl.DateTimeFormat("de-DE", {
-            day: "2-digit",
-            month: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          }).format(new Date(event.timestamp)),
-          title: event.title,
-          kind: "dot",
-          color: fields.accent,
-          lane: 0,
-          eyebrow: fields.eyebrow,
-          icon: fields.icon,
-          accent: fields.accent,
-          meta: fields.meta,
-          excerpt: fields.excerpt,
-        };
-      }),
-    );
+    timeline.setGroups([
+      {
+        rows: goalEvents.map((event) =>
+          activityRow(
+            event,
+            formatDate(new Date(event.timestamp), {
+              day: "2-digit",
+              month: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          ),
+        ),
+      },
+    ]);
   }
 }

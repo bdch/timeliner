@@ -77,6 +77,17 @@ function toRow(
       ? formatBucketLabel(span.start, "month")
       : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
 
+  const deviation =
+    span.status === "erreicht" && span.plannedEnd && span.endExplicit
+      ? Math.round(
+          (span.end.getTime() - span.plannedEnd.getTime()) / 86_400_000,
+        )
+      : undefined;
+  const meta =
+    deviation === undefined
+      ? dates
+      : `${dates} \u00b7 ${deviation > 0 ? "+" : ""}${deviation} days`;
+
   const tooltip = events && events.length > 0
     ? `${span.title}\n${events.map((event) => event.title).join("\n")}`
     : span.title;
@@ -87,7 +98,7 @@ function toRow(
     eyebrow: span.status,
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
-    meta: dates,
+    meta,
     tooltip,
     start: span.start,
     end: span.end,

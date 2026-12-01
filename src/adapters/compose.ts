@@ -69,7 +69,7 @@ export async function composeGoal(
       title: `Goal created: ${title}`,
       path,
       goalPath: path,
-      reason: "goal-created",
+      action: "created",
       meta: {
         "start-date": dateText,
         "end-date": dateText,
@@ -116,7 +116,7 @@ export async function composeTask(
       origin: "manual",
       title: `Task created: ${title}`,
       path,
-      reason: "task-created",
+      action: "created",
       meta: { scheduled: dateText },
     }),
   );
@@ -158,7 +158,7 @@ export async function composeNote(
       origin: "manual",
       title: `Note created: ${title}`,
       path,
-      reason: "note-created",
+      action: "created",
       meta: { created: dateText },
     }),
   );

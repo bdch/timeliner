@@ -126,7 +126,7 @@ test("emits goal-created for a new goal", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
-  assert.equal(emitted[0].reason, "goal-created");
+  assert.equal(emitted[0].action, "created");
   assert.equal(emitted[0].origin, "goal-watch");
   assert.equal(emitted[0].goalPath, "Ziele/Neu.md");
 
@@ -160,7 +160,7 @@ test("emits goal-status-changed when status moves", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
-  assert.equal(emitted[0].reason, "goal-reached");
+  assert.equal(emitted[0].action, "reached");
   assert.equal(emitted[0].meta.status_before, "aktiv");
   assert.equal(emitted[0].meta.status_after, "erreicht");
 
@@ -195,7 +195,7 @@ test("emits goal-replanned when end-date changes and preserves plan-ende", async
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
-  assert.equal(emitted[0].reason, "goal-replanned");
+  assert.equal(emitted[0].action, "replanned");
   assert.equal(emitted[0].meta.end_date_before, "2028-03-31");
   assert.equal(emitted[0].meta.end_date_after, "2026-11-22");
   assert.equal(emitted[0].meta.plan_ende_before, "2029-01-01");

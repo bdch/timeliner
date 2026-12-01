@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  activityEventPath,
   activityLogPath,
   appendActivityEvent,
   createActivityEvent,
+  eventMatchesFolder,
   filterActivityEvents,
   loadActivityEvents,
   parseActivityEvent,
 } from "../src/adapters/activity.ts";
 import {
-  activityCardFields,
-  activityRows,
+  activityGroups,
   barRows,
   folderOptions,
   heatmapCells,
 } from "../src/views/activity-render.ts";
+import { activityCardContent } from "../src/engine/event-card.ts";
 
 function makeApp() {
   const files = new Map();
@@ -117,7 +119,7 @@ test("filters combine type and folder with AND semantics", () => {
     { id: "3", timestamp: 3, type: "note", origin: "core", title: "N2", path: "TaskNotes/Tasks/y.md" },
   ];
 
-  const result = filterActivityEvents(events, "note", "TaskNotes");
+  const result = filterActivityEvents(events, ["note"], "TaskNotes");
   assert.deepEqual(result.map((event) => event.id), ["3"]);
 });
 
@@ -166,14 +168,14 @@ test("activityLogPath uses the config dir", () => {
 });
 
 test("card fields expose eyebrow, icon, meta, and excerpt", () => {
-  const fields = activityCardFields(
+  const fields = activityCardContent(
     createActivityEvent({
       timestamp: 1,
       type: "note",
       origin: "core",
       title: "Note A",
       path: "Notes/A.md",
-      reason: "note-edited",
+      action: "edited",
       changes: 3,
       excerpt: "Changed line",
     }),
@@ -186,8 +188,34 @@ test("card fields expose eyebrow, icon, meta, and excerpt", () => {
   assert.equal(fields.excerpt, "Changed line");
 });
 
+test("pathless events fall back to the origin in the meta line", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "manual",
+      title: "No path",
+    }),
+  );
+
+  assert.equal(fields.meta, "Manual");
+});
+
+test("day and month headers get distinct ids on the first of the month", () => {
+  const groups = activityGroups([
+    createActivityEvent({
+      timestamp: new Date(2026, 1, 1, 9, 0).getTime(),
+      type: "note",
+      origin: "core",
+      title: "First",
+    }),
+  ]);
+
+  assert.notEqual(groups[0].day.id, groups[0].month.id);
+});
+
 test("captures show their origin in the eyebrow", () => {
-  const fields = activityCardFields(
+  const fields = activityCardContent(
     createActivityEvent({
       timestamp: 1,
       type: "capture",
@@ -201,14 +229,14 @@ test("captures show their origin in the eyebrow", () => {
 });
 
 test("goal events use the action and the goal path", () => {
-  const fields = activityCardFields(
+  const fields = activityCardContent(
     createActivityEvent({
       timestamp: 1,
       type: "note",
       origin: "goal-watch",
       title: "Goal reached: X",
       goalPath: "Ziele/X.md",
-      reason: "goal-reached",
+      action: "reached",
     }),
   );
 
@@ -218,7 +246,7 @@ test("goal events use the action and the goal path", () => {
 });
 
 test("a free-text reason becomes the excerpt", () => {
-  const fields = activityCardFields(
+  const fields = activityCardContent(
     createActivityEvent({
       timestamp: 1,
       type: "task",
@@ -233,8 +261,178 @@ test("a free-text reason becomes the excerpt", () => {
   assert.equal(fields.excerpt, "not needed anymore");
 });
 
-test("activity rows sort chronologically before grouping", () => {
-  const rows = activityRows([
+test("legacy reason codes become actions", () => {
+  const event = createActivityEvent({
+    timestamp: 1,
+    type: "task",
+    origin: "tasks",
+    title: "Task",
+    reason: "task-completed",
+  });
+
+  assert.equal(event.action, "completed");
+  assert.equal(event.reason, undefined);
+
+  const fields = activityCardContent(event);
+  assert.equal(fields.eyebrow, "Task completed");
+  assert.equal(fields.icon, "check");
+  assert.equal(fields.excerpt, undefined);
+});
+
+test("parsing maps legacy reasons and keeps free text", () => {
+  const legacy = parseActivityEvent({
+    id: "x",
+    timestamp: 1,
+    type: "note",
+    origin: "core",
+    title: "Note",
+    reason: "note-edited",
+  });
+
+  assert.equal(legacy.action, "edited");
+  assert.equal(legacy.reason, undefined);
+
+  const freeText = parseActivityEvent({
+    id: "y",
+    timestamp: 1,
+    type: "task",
+    origin: "tasks",
+    title: "Task",
+    action: "killed",
+    reason: "not needed anymore",
+  });
+
+  assert.equal(freeText.action, "killed");
+  assert.equal(freeText.reason, "not needed anymore");
+  assert.equal(activityCardContent(freeText).excerpt, "not needed anymore");
+});
+
+test("an action drops a legacy reason code but keeps free text", () => {
+  const legacy = createActivityEvent({
+    timestamp: 1,
+    type: "note",
+    origin: "goal-watch",
+    title: "Goal",
+    goalPath: "Ziele/X.md",
+    action: "created",
+    reason: "goal-created",
+  });
+
+  assert.equal(legacy.action, "created");
+  assert.equal(legacy.reason, undefined);
+
+  const freeText = createActivityEvent({
+    timestamp: 1,
+    type: "task",
+    origin: "tasks",
+    title: "Task",
+    action: "killed",
+    reason: "not needed anymore",
+  });
+
+  assert.equal(freeText.reason, "not needed anymore");
+});
+
+test("folder matching uses goalPath when path is missing", () => {
+  const event = createActivityEvent({
+    timestamp: 1,
+    type: "note",
+    origin: "goal-watch",
+    title: "Goal created: X",
+    goalPath: "Ziele/X.md",
+    action: "created",
+  });
+
+  assert.equal(activityEventPath(event), "Ziele/X.md");
+  assert.equal(eventMatchesFolder(event, "Ziele"), true);
+  assert.equal(eventMatchesFolder(event, "Notes"), false);
+  assert.deepEqual(folderOptions([event]), ["Ziele"]);
+  assert.equal(filterActivityEvents([event], "all", "Ziele").length, 1);
+  assert.equal(filterActivityEvents([event], "all", "Notes").length, 0);
+});
+
+test("folder filter does not match sibling folder prefixes", () => {
+  const event = createActivityEvent({
+    timestamp: 1,
+    type: "note",
+    origin: "core",
+    title: "Archived",
+    path: "Notes Archive/A.md",
+  });
+
+  assert.equal(eventMatchesFolder(event, "Notes"), false);
+  assert.equal(eventMatchesFolder(event, "Notes Archive"), true);
+});
+
+test("parsing drops unknown actions", () => {
+  const event = parseActivityEvent({
+    id: "z",
+    timestamp: 1,
+    type: "note",
+    origin: "core",
+    title: "Note",
+    action: "archived",
+  });
+
+  assert.equal(event.action, undefined);
+});
+
+test("goal status changes render a transition in the meta line", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal status changed: X",
+      goalPath: "Ziele/X.md",
+      action: "status-changed",
+      meta: { status_before: "aktiv", status_after: "erreicht" },
+    }),
+  );
+
+  assert.equal(fields.meta, "Ziele/X.md \u00b7 aktiv \u2192 erreicht");
+});
+
+test("replanned goals render the plan-ende transition", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal replanned: X",
+      goalPath: "Ziele/X.md",
+      action: "replanned",
+      meta: {
+        plan_ende_before: "2026-12-31",
+        plan_ende_after: "2027-06-30",
+      },
+    }),
+  );
+
+  assert.equal(
+    fields.meta,
+    "Ziele/X.md \u00b7 2026-12-31 \u2192 2027-06-30",
+  );
+});
+
+test("transitions with an empty side fall back to the path", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal replanned: X",
+      goalPath: "Ziele/X.md",
+      action: "replanned",
+      meta: { plan_ende_before: "", plan_ende_after: "2027-06-30" },
+    }),
+  );
+
+  assert.equal(fields.meta, "Ziele/X.md");
+});
+
+test("activity groups sort newest first", () => {
+  const groups = activityGroups([
     createActivityEvent({
       timestamp: new Date(2026, 0, 6, 12, 0).getTime(),
       type: "note",
@@ -250,13 +448,13 @@ test("activity rows sort chronologically before grouping", () => {
   ]);
 
   assert.deepEqual(
-    rows.map((row) => row.title),
-    ["Older", "Newer"],
+    groups.flatMap((group) => group.rows.map((row) => row.title)),
+    ["Newer", "Older"],
   );
 });
 
-test("activity rows carry month and day headers with counts", () => {
-  const rows = activityRows([
+test("activity groups carry month and day headers with counts", () => {
+  const groups = activityGroups([
     createActivityEvent({
       timestamp: new Date(2026, 0, 5, 9, 0).getTime(),
       type: "note",
@@ -277,15 +475,13 @@ test("activity rows carry month and day headers with counts", () => {
     }),
   ]);
 
-  assert.equal(rows[0].month.label, "Januar 2026");
-  assert.equal(rows[0].day.label, "Mo., 5. Jan.");
-  assert.equal(rows[0].day.meta, "2 events");
-  assert.equal(rows[1].month.id, rows[0].month.id);
-  assert.equal(rows[1].day.id, rows[0].day.id);
-  assert.equal(rows[1].day.meta, "2 events");
-  assert.equal(rows[2].month.label, "Februar 2026");
-  assert.notEqual(rows[2].month.id, rows[0].month.id);
-  assert.equal(rows[2].day.meta, "1 event");
+  assert.equal(groups[0].month.label, "Februar 2026");
+  assert.equal(groups[0].day.meta, "1 event");
+  assert.equal(groups[1].month.label, "Januar 2026");
+  assert.equal(groups[1].day.label, "Mo., 5. Jan.");
+  assert.equal(groups[1].day.meta, "2 events");
+  assert.equal(groups[1].rows.length, 2);
+  assert.notEqual(groups[1].month.id, groups[0].month.id);
 });
 
 test("folder options list unique top-level folders", () => {
@@ -438,7 +634,7 @@ test("bar rows keep one row per type with its own color", () => {
 });
 
 test("the current day is labelled Today", () => {
-  const rows = activityRows([
+  const groups = activityGroups([
     createActivityEvent({
       timestamp: Date.now(),
       type: "note",
@@ -447,5 +643,5 @@ test("the current day is labelled Today", () => {
     }),
   ]);
 
-  assert.equal(rows[0].day.meta, "Today");
+  assert.equal(groups[0].day.meta, "Today");
 });

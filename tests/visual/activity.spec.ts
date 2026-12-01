@@ -16,6 +16,10 @@ test("renders the activity view", async ({ ui, page }) => {
   await expect(page.locator(".ote-heat-cell:not(.ote-heat-0)")).not.toHaveCount(0);
   await expect(page.locator(".ote-bar-row")).toHaveCount(5);
   await expect(page.locator(".ote-bar-fill")).toHaveCount(5);
+  await expect(page.locator(".ote-segmented")).toHaveCount(1);
+  await expect(page.locator(".ote-segment")).toHaveCount(4);
+  await expect(page.locator(".ote-segment.is-active")).toHaveCount(1);
+  await expect(page.locator(".ote-chip.is-active")).toHaveCount(1);
 
   await ui.assertScreenshot("activity-view");
 });

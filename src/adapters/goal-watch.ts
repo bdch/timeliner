@@ -106,7 +106,7 @@ export class GoalWatcher {
           origin: "goal-watch",
           title: `Goal created: ${file.basename}`,
           goalPath: file.path,
-          reason: "goal-created",
+          action: "created",
           meta,
         }),
       );
@@ -170,7 +170,7 @@ export class GoalWatcher {
             ? `Goal reached: ${file.basename}`
             : `Goal status changed: ${file.basename}`,
           goalPath: file.path,
-          reason: reached ? "goal-reached" : "goal-status-changed",
+          action: reached ? "reached" : "status-changed",
           meta: eventMeta,
         }),
       );
@@ -183,7 +183,7 @@ export class GoalWatcher {
           origin: "goal-watch",
           title: `Goal replanned: ${file.basename}`,
           goalPath: file.path,
-          reason: "goal-replanned",
+          action: "replanned",
           meta: { ...meta },
         }),
       );

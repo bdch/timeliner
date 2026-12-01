@@ -1,26 +1,31 @@
 import { DropdownComponent, ItemView, WorkspaceLeaf } from "obsidian";
 import {
+  filterActivityEvents,
   loadActivityEvents,
   type ActivityEvent,
 } from "../adapters/activity";
-import { createTimeline, type TimelineRow } from "../engine/render";
+import {
+  createTimeline,
+  type TimelineHandle,
+} from "../engine/render";
 import { zoomLabel, type Zoom } from "../engine/time-axis";
 import { ACTIVITY_VIEW } from "./definitions";
 import { composeNote, composeTask } from "../adapters/compose";
 import {
-  activityRows,
+  ACTIVITY_TYPE_GROUPS,
+  activityGroups,
   createActivityHeader,
   folderOptions,
   renderBars,
   renderHeatmap,
+  type ActivityChipId,
 } from "./activity-render";
 
-const TYPE_CHIPS: { label: string; value: "all" | "note" | "task" | "capture" | "canvas" }[] = [
+const TYPE_CHIPS: readonly { label: string; value: ActivityChipId }[] = [
   { label: "All", value: "all" },
-  { label: "Notes", value: "note" },
-  { label: "Tasks", value: "task" },
-  { label: "Captures", value: "capture" },
-  { label: "Canvas & snippets", value: "canvas" },
+  ...(
+    Object.keys(ACTIVITY_TYPE_GROUPS) as (keyof typeof ACTIVITY_TYPE_GROUPS)[]
+  ).map((id) => ({ label: ACTIVITY_TYPE_GROUPS[id].label, value: id })),
 ];
 
 const ZOOM_WINDOW_MS: Record<Zoom, number> = {
@@ -32,16 +37,18 @@ const ZOOM_WINDOW_MS: Record<Zoom, number> = {
 
 export class ActivityView extends ItemView {
   private hostEl: HTMLElement | null = null;
-  private timeline: { setRows(rows: readonly TimelineRow[]): void } | null = null;
-  private zoomEl: HTMLElement | null = null;
+  private timeline: TimelineHandle | null = null;
   private chipsEl: HTMLElement | null = null;
-  private zoomChipsEl: HTMLElement | null = null;
+  private zoomControlEl: HTMLElement | null = null;
+  private chipButtons = new Map<ActivityChipId, HTMLButtonElement>();
+  private zoomButtons = new Map<Zoom, HTMLButtonElement>();
   private folderDropdown: DropdownComponent | null = null;
   private heatmapEl: HTMLElement | null = null;
   private barsEl: HTMLElement | null = null;
   private events: ActivityEvent[] = [];
-  private selectedChip: "all" | "note" | "task" | "capture" | "canvas" = "all";
+  private selectedChip: ActivityChipId = "all";
   private folderFilter = "";
+  private folderOptionsCache: string[] = [];
   private zoom: Zoom = ACTIVITY_VIEW.defaultZoom;
 
   constructor(leaf: WorkspaceLeaf) {
@@ -68,14 +75,18 @@ export class ActivityView extends ItemView {
     const main = layout.createDiv({ cls: "ote-activity-main" });
     const sidebar = layout.createDiv({ cls: "ote-activity-sidebar" });
 
-    this.zoomEl = createActivityHeader(main, ACTIVITY_VIEW.displayText, this.zoom);
+    createActivityHeader(main, ACTIVITY_VIEW.displayText);
 
     const controls = main.createDiv({ cls: "ote-activity-controls" });
     this.chipsEl = controls.createDiv({ cls: "ote-chips" });
-    this.renderChips();
+    this.chipsEl.setAttribute("role", "group");
+    this.chipsEl.setAttribute("aria-label", "Type");
+    this.createChips();
 
-    this.zoomChipsEl = controls.createDiv({ cls: "ote-zoom-chips" });
-    this.renderZoomChips();
+    this.zoomControlEl = controls.createDiv({ cls: "ote-segmented" });
+    this.zoomControlEl.setAttribute("role", "group");
+    this.zoomControlEl.setAttribute("aria-label", "Zoom");
+    this.createZoomControl();
 
     const actions = controls.createDiv({ cls: "ote-actions" });
     const noteButton = actions.createEl("button", { text: "New note" });
@@ -93,6 +104,7 @@ export class ActivityView extends ItemView {
     const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
     folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
     this.folderDropdown = new DropdownComponent(folderWrap);
+    this.folderDropdown.selectEl.setAttribute("aria-label", "Folder");
     this.folderDropdown.onChange((value) => {
       this.folderFilter = value;
       void this.refresh();
@@ -126,39 +138,40 @@ export class ActivityView extends ItemView {
   async onClose(): Promise<void> {
     this.hostEl = null;
     this.timeline = null;
+    this.chipsEl = null;
+    this.zoomControlEl = null;
+    this.chipButtons.clear();
+    this.zoomButtons.clear();
     this.folderDropdown = null;
+    this.folderOptionsCache = [];
     this.contentEl.empty();
   }
 
   async refresh(): Promise<void> {
     this.events = await loadActivityEvents(this.app);
     this.renderFolderOptions();
-
-    if (this.zoomEl) {
-      this.zoomEl.textContent = zoomLabel(this.zoom);
-    }
-
-    if (this.chipsEl) {
-      this.renderChips();
-    }
-
-    if (this.zoomChipsEl) {
-      this.renderZoomChips();
-    }
+    this.syncChips();
+    this.syncZoomControl();
 
     const filtered = this.filteredEvents();
     const visible = this.zoomedEvents(filtered);
+    const sidebarEvents = filterActivityEvents(
+      this.events,
+      "all",
+      this.folderFilter,
+    );
+    const now = new Date();
 
     if (this.timeline) {
-      this.timeline.setRows(activityRows(visible));
+      this.timeline.setGroups(activityGroups(visible, now));
     }
 
     if (this.heatmapEl) {
-      renderHeatmap(this.heatmapEl, filtered);
+      renderHeatmap(this.heatmapEl, sidebarEvents, now);
     }
 
     if (this.barsEl) {
-      renderBars(this.barsEl, filtered);
+      renderBars(this.barsEl, sidebarEvents);
     }
   }
 
@@ -171,22 +184,17 @@ export class ActivityView extends ItemView {
     await composeTask(this.app, new Date());
     await this.refresh();
   }
+
   private filteredEvents(): ActivityEvent[] {
-    return this.events.filter((event) => {
-      if (this.selectedChip !== "all" && this.selectedChip !== "canvas" && event.type !== this.selectedChip) {
-        return false;
-      }
+    if (this.selectedChip === "all") {
+      return filterActivityEvents(this.events, "all", this.folderFilter);
+    }
 
-      if (this.selectedChip === "canvas" && event.type !== "canvas" && event.type !== "snippet") {
-        return false;
-      }
-
-      if (this.folderFilter && !(event.path ?? "").startsWith(this.folderFilter)) {
-        return false;
-      }
-
-      return true;
-    });
+    return filterActivityEvents(
+      this.events,
+      ACTIVITY_TYPE_GROUPS[this.selectedChip].types,
+      this.folderFilter,
+    );
   }
 
   private zoomedEvents(events: ActivityEvent[]): ActivityEvent[] {
@@ -210,6 +218,12 @@ export class ActivityView extends ItemView {
       this.folderFilter = "";
     }
 
+    if (sameStrings(folders, this.folderOptionsCache)) {
+      this.folderDropdown.setValue(this.folderFilter);
+      return;
+    }
+
+    this.folderOptionsCache = folders;
     this.folderDropdown.selectEl.empty();
     this.folderDropdown.addOption("", "All folders");
 
@@ -220,45 +234,84 @@ export class ActivityView extends ItemView {
     this.folderDropdown.setValue(this.folderFilter);
   }
 
-  private renderChips(): void {
+  private createChips(): void {
     if (!this.chipsEl) {
       return;
     }
 
-    this.chipsEl.empty();
+    this.chipButtons.clear();
 
     for (const chip of TYPE_CHIPS) {
-      const button = this.chipsEl.createDiv({ cls: "ote-chip" });
-      button.setText(chip.label);
-      if (chip.value === this.selectedChip) {
-        button.addClass("is-active");
-      }
+      this.chipButtons.set(
+        chip.value,
+        createChoiceButton(this.chipsEl, "ote-chip", chip.label, () => {
+          this.selectedChip = chip.value;
+          void this.refresh();
+        }),
+      );
+    }
 
-      button.addEventListener("click", () => {
-        this.selectedChip = chip.value;
-        this.refresh();
-      });
+    this.syncChips();
+  }
+
+  private syncChips(): void {
+    for (const [value, button] of this.chipButtons) {
+      setChoiceState(button, value === this.selectedChip);
     }
   }
 
-  private renderZoomChips(): void {
-    if (!this.zoomChipsEl) {
+  private createZoomControl(): void {
+    if (!this.zoomControlEl) {
       return;
     }
 
-    this.zoomChipsEl.empty();
+    this.zoomButtons.clear();
 
     for (const zoom of ["day", "week", "month", "year"] as Zoom[]) {
-      const button = this.zoomChipsEl.createDiv({ cls: "ote-chip" });
-      button.setText(zoom.charAt(0).toUpperCase() + zoom.slice(1));
-      if (zoom === this.zoom) {
-        button.addClass("is-active");
-      }
+      this.zoomButtons.set(
+        zoom,
+        createChoiceButton(
+          this.zoomControlEl,
+          "ote-segment",
+          zoomLabel(zoom),
+          () => {
+            this.zoom = zoom;
+            void this.refresh();
+          },
+        ),
+      );
+    }
 
-      button.addEventListener("click", () => {
-        this.zoom = zoom;
-        this.refresh();
-      });
+    this.syncZoomControl();
+  }
+
+  private syncZoomControl(): void {
+    for (const [zoom, button] of this.zoomButtons) {
+      setChoiceState(button, zoom === this.zoom);
     }
   }
+}
+
+function createChoiceButton(
+  parent: HTMLElement,
+  cls: string,
+  label: string,
+  onSelect: () => void,
+): HTMLButtonElement {
+  const button = parent.createEl("button", { cls, text: label });
+  button.setAttribute("type", "button");
+  button.addEventListener("click", onSelect);
+  return button;
+}
+
+function setChoiceState(button: HTMLButtonElement, active: boolean): void {
+  button.setAttribute("aria-pressed", String(active));
+  button.toggleClass("is-active", active);
+}
+
+function sameStrings(left: readonly string[], right: readonly string[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
 }

@@ -14,6 +14,7 @@ export interface TimelineSpan {
   readonly title: string;
   readonly start: Date;
   readonly end: Date;
+  readonly endExplicit: boolean;
   readonly plannedEnd?: Date;
   readonly status: GoalStatus;
   readonly color: GoalColor;
@@ -136,6 +137,7 @@ export function parseGoalNote(note: GoalNote): TimelineSpan | null {
     title: note.basename,
     start,
     end,
+    endExplicit: rawEnd !== null,
     plannedEnd: parseGoalDate(frontmatter["plan-ende"]) ?? undefined,
     status,
     color: colorForStatus(status),

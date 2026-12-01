@@ -111,7 +111,7 @@ describe("Lebensziele view in a real vault", () => {
             return "";
           }
         });
-        return /goal-status-changed/.test(log);
+        return /"action":"status-changed"/.test(log);
       },
       { timeout: 10_000, timeoutMsg: "Goal event missing" },
     );
