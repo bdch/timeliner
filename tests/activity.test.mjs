@@ -114,6 +114,42 @@ test("filters combine type and folder with AND semantics", () => {
   assert.deepEqual(result.map((event) => event.id), ["3"]);
 });
 
+test("deduplicates identical ids and sorts by timestamp then id", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "b", timestamp: 20, type: "note", origin: "core", title: "B" })}\n`,
+  );
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "a", timestamp: 10, type: "note", origin: "core", title: "A" })}\n`,
+  );
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "b", timestamp: 20, type: "note", origin: "core", title: "B duplicate" })}\n`,
+  );
+
+  const events = await loadActivityEvents(app, path);
+  assert.deepEqual(
+    events.map((event) => event.id),
+    ["a", "b"],
+  );
+  assert.equal(events[1].title, "B");
+});
+
+test("new ids are derived from timestamp plus suffix", () => {
+  const event = createActivityEvent({
+    timestamp: 12345,
+    type: "note",
+    origin: "core",
+    title: "X",
+  });
+
+  assert.match(event.id, /^12345-/);
+});
+
 test("activityLogPath uses the config dir", () => {
   const app = makeApp();
   assert.equal(

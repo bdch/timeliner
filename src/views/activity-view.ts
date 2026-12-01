@@ -103,6 +103,22 @@ export class ActivityView extends ItemView {
     });
     this.timeline = timeline;
 
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        if (file.path.endsWith("activity-log.jsonl")) {
+          this.refresh();
+        }
+      }),
+    );
+
+    this.registerEvent(
+      this.app.vault.on("create", (file) => {
+        if (file.path.endsWith("activity-log.jsonl")) {
+          this.refresh();
+        }
+      }),
+    );
+
     await this.refresh();
   }
 

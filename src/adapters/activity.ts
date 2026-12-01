@@ -59,9 +59,11 @@ export function activityLogPath(
 }
 
 export function createActivityEvent(input: ActivityEventInput): ActivityEvent {
+  const timestamp = input.timestamp ?? Date.now();
+
   return {
-    id: input.id ?? newId(),
-    timestamp: input.timestamp ?? Date.now(),
+    id: input.id ?? newId(timestamp),
+    timestamp,
     type: input.type,
     origin: input.origin,
     title: input.title,
@@ -143,6 +145,7 @@ export async function loadActivityEvents(
   }
 
   const events: ActivityEvent[] = [];
+  const seen = new Set<string>();
 
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -153,7 +156,8 @@ export async function loadActivityEvents(
 
     try {
       const parsed = parseActivityEvent(JSON.parse(trimmed));
-      if (parsed) {
+      if (parsed && !seen.has(parsed.id)) {
+        seen.add(parsed.id);
         events.push(parsed);
       }
     } catch {
@@ -161,7 +165,7 @@ export async function loadActivityEvents(
     }
   }
 
-  return events.sort((left, right) => left.timestamp - right.timestamp);
+  return events.sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
 }
 
 export async function appendActivityEvent(
@@ -213,12 +217,13 @@ export function activityTypeColor(type: ActivityType): string {
   }
 }
 
-function newId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
+function newId(timestamp: number): string {
+  const suffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
 
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${timestamp}-${suffix}`;
 }
 
 async function safeExists(

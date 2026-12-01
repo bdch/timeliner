@@ -61,9 +61,10 @@ function activityLogPath(app, pluginFolder = "obisidian-timeline") {
   return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
 }
 function createActivityEvent(input) {
+  const timestamp = input.timestamp ?? Date.now();
   return {
-    id: input.id ?? newId(),
-    timestamp: input.timestamp ?? Date.now(),
+    id: input.id ?? newId(timestamp),
+    timestamp,
     type: input.type,
     origin: input.origin,
     title: input.title,
@@ -125,6 +126,7 @@ async function loadActivityEvents(app, pathOverride) {
     return [];
   }
   const events = [];
+  const seen = /* @__PURE__ */ new Set();
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) {
@@ -132,13 +134,14 @@ async function loadActivityEvents(app, pathOverride) {
     }
     try {
       const parsed = parseActivityEvent(JSON.parse(trimmed));
-      if (parsed) {
+      if (parsed && !seen.has(parsed.id)) {
+        seen.add(parsed.id);
         events.push(parsed);
       }
     } catch {
     }
   }
-  return events.sort((left, right) => left.timestamp - right.timestamp);
+  return events.sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
 }
 async function appendActivityEvent(app, input, pathOverride) {
   const event = createActivityEvent(input);
@@ -152,11 +155,9 @@ async function appendActivityEvent(app, input, pathOverride) {
 `);
   return event;
 }
-function newId() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+function newId(timestamp) {
+  const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
+  return `${timestamp}-${suffix}`;
 }
 async function safeExists(adapter, path) {
   try {
@@ -709,6 +710,20 @@ var ActivityView = class extends import_obsidian.ItemView {
       emptyText: "No activity recorded yet."
     });
     this.timeline = timeline;
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        if (file.path.endsWith("activity-log.jsonl")) {
+          this.refresh();
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("create", (file) => {
+        if (file.path.endsWith("activity-log.jsonl")) {
+          this.refresh();
+        }
+      })
+    );
     await this.refresh();
   }
   async onClose() {
