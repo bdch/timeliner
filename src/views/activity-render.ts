@@ -1,7 +1,7 @@
 import type { ActivityEvent, ActivityType } from "../adapters/activity";
-import { ACTIVITY_TYPE_LABELS } from "../adapters/activity";
-import { createTimeline, type TimelineRow } from "../engine/render";
-import { zoomLabel, type Zoom } from "../engine/time-axis";
+import { ACTIVITY_TYPE_LABELS } from "../adapters/activity.ts";
+import { createTimeline, type TimelineRow } from "../engine/render.ts";
+import { zoomLabel, type Zoom } from "../engine/time-axis.ts";
 
 export function createActivityHeader(
   parent: HTMLElement,
@@ -14,19 +14,74 @@ export function createActivityHeader(
   return zoomEl;
 }
 
+export interface ActivityCardFields {
+  readonly eyebrow: string;
+  readonly icon: string;
+  readonly accent: string;
+  readonly meta?: string;
+  readonly excerpt?: string;
+}
+
+const TYPE_EYEBROWS: Record<ActivityType, string> = {
+  note: "Note",
+  task: "Task",
+  capture: "Captured",
+  canvas: "Canvas",
+  snippet: "Snippet",
+};
+
+const REASON_EYEBROWS: Record<string, string> = {
+  "note-created": "Note created",
+  "note-edited": "Note edited",
+  "task-created": "Task created",
+  "task-completed": "Task completed",
+  "task-killed": "Task killed",
+  "goal-created": "Goal created",
+  "goal-reached": "Goal reached",
+  "goal-status-changed": "Goal status changed",
+  "goal-replanned": "Goal replanned",
+  capture: "Captured",
+};
+
+const ORIGIN_EYEBROWS: Record<string, string> = {
+  core: "Core",
+  tasks: "Tasks",
+  clippings: "Clippings",
+  "goal-watch": "Goal watch",
+  manual: "Manual",
+};
+
+export function activityCardFields(event: ActivityEvent): ActivityCardFields {
+  return {
+    eyebrow: eyebrowFor(event),
+    icon: iconFor(event),
+    accent: activityColor(event.type),
+    meta: metaFor(event),
+    excerpt: excerptFor(event),
+  };
+}
+
 export function activityRows(
   events: readonly ActivityEvent[],
   zoom: Zoom,
 ): TimelineRow[] {
-  return events.map((event) => ({
-    id: event.id,
-    timeLabel: formatEventTime(event.timestamp, zoom),
-    title: event.title,
-    subtitle: subtitleFor(event),
-    kind: "dot",
-    color: activityColor(event.type),
-    lane: 0,
-  }));
+  return events.map((event) => {
+    const fields = activityCardFields(event);
+
+    return {
+      id: event.id,
+      timeLabel: formatEventTime(event.timestamp, zoom),
+      title: event.title,
+      kind: "dot",
+      color: fields.accent,
+      lane: 0,
+      eyebrow: fields.eyebrow,
+      icon: fields.icon,
+      accent: fields.accent,
+      meta: fields.meta,
+      excerpt: fields.excerpt,
+    };
+  });
 }
 
 export function renderHeatmap(
@@ -94,18 +149,82 @@ export function renderBars(
   }
 }
 
-function subtitleFor(event: ActivityEvent): string | undefined {
-  const parts: string[] = [];
+function eyebrowFor(event: ActivityEvent): string {
+  const action = event.reason ? REASON_EYEBROWS[event.reason] : undefined;
+  const base = action ?? TYPE_EYEBROWS[event.type];
 
-  if (event.path) {
-    parts.push(event.path);
+  if (event.type === "capture") {
+    const origin = ORIGIN_EYEBROWS[event.origin] ?? event.origin;
+    return `${base} \u00b7 ${origin}`;
   }
 
-  if (event.excerpt) {
-    parts.push(event.excerpt);
+  return base;
+}
+
+function iconFor(event: ActivityEvent): string {
+  switch (event.reason) {
+    case "note-created":
+      return "file-plus";
+    case "note-edited":
+      return "pencil";
+    case "task-created":
+      return "list-plus";
+    case "task-completed":
+      return "check";
+    case "task-killed":
+      return "x";
+    case "goal-created":
+      return "flag";
+    case "goal-reached":
+      return "target";
+    case "goal-status-changed":
+    case "goal-replanned":
+      return "refresh-cw";
+    default:
+      break;
+  }
+
+  switch (event.type) {
+    case "note":
+      return "file-text";
+    case "task":
+      return "check-square";
+    case "capture":
+      return "bookmark";
+    case "canvas":
+      return "layout-dashboard";
+    case "snippet":
+      return "scissors";
+    default:
+      return "circle";
+  }
+}
+
+function metaFor(event: ActivityEvent): string | undefined {
+  const parts: string[] = [];
+  const path = event.path ?? event.goalPath;
+
+  if (path) {
+    parts.push(path);
+  }
+
+  if (typeof event.changes === "number" && event.changes > 0) {
+    parts.push(`${event.changes} change${event.changes === 1 ? "" : "s"}`);
   }
 
   return parts.length > 0 ? parts.join(" \u00b7 ") : undefined;
+}
+
+function excerptFor(event: ActivityEvent): string | undefined {
+  if (event.excerpt) {
+    return event.excerpt;
+  }
+
+  if (event.reason && REASON_EYEBROWS[event.reason] === undefined) {
+    return event.reason;
+  }
+
+  return undefined;
 }
 
 function formatEventTime(timestamp: number, zoom: Zoom): string {

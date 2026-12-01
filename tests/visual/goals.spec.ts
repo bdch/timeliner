@@ -21,6 +21,7 @@ test("keeps the plan marker for a point goal", async ({ ui, page }) => {
   await ui.open("/?state=point");
 
   await expect(page.locator(".ote-span.is-point")).toHaveCount(1);
+  await expect(page.locator(".ote-span.is-point.has-anchor svg")).toHaveCount(1);
   await expect(page.locator(".ote-plan-marker")).toHaveCount(1);
 
   await ui.assertScreenshot("point-goal");

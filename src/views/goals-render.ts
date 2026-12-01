@@ -84,7 +84,10 @@ function toRow(
   return {
     id: span.path,
     title: span.title,
-    subtitle: `${dates} \u00b7 ${span.status}`,
+    eyebrow: span.status,
+    icon: span.kind === "point" ? "target" : "flag",
+    accent: COLOR_VALUES[span.color],
+    meta: dates,
     tooltip,
     start: span.start,
     end: span.end,

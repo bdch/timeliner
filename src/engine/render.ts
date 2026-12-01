@@ -1,3 +1,4 @@
+import { renderIcon } from "./icons.ts";
 import type { TimeBucket } from "./time-axis";
 
 export interface TimeRange {
@@ -5,11 +6,19 @@ export interface TimeRange {
   readonly end: Date;
 }
 
-export interface TimelineRow {
-  readonly id: string;
-  readonly timeLabel: string;
+export interface CardContent {
   readonly title: string;
   readonly subtitle?: string;
+  readonly eyebrow?: string;
+  readonly icon?: string;
+  readonly excerpt?: string;
+  readonly meta?: string;
+  readonly accent?: string;
+}
+
+export interface TimelineRow extends CardContent {
+  readonly id: string;
+  readonly timeLabel: string;
   readonly kind?: "dot" | "segment";
   readonly color?: string;
   readonly lane?: number;
@@ -24,10 +33,8 @@ export interface TimelineHandle {
   setRows(rows: readonly TimelineRow[]): void;
 }
 
-export interface TimelineSpanRow {
+export interface TimelineSpanRow extends CardContent {
   readonly id: string;
-  readonly title: string;
-  readonly subtitle?: string;
   readonly tooltip?: string;
   readonly start: Date;
   readonly end: Date;
@@ -111,12 +118,14 @@ export function createTimeline(
         marker.style.setProperty("--ote-color", row.color);
       }
 
-      const card = rowEl.createDiv({ cls: "ote-card" });
-      card.createDiv({ cls: "ote-card-title", text: row.title });
-
-      if (row.subtitle) {
-        card.createDiv({ cls: "ote-card-subtitle", text: row.subtitle });
+      if (row.icon && row.kind !== "segment") {
+        marker.addClass("has-icon");
+        const anchor = marker.createDiv({ cls: "ote-row-anchor" });
+        renderIcon(anchor, row.icon);
       }
+
+      const card = rowEl.createDiv({ cls: "ote-card" });
+      renderCardContent(card, row);
     }
   };
 
@@ -127,6 +136,7 @@ export function createTimeline(
 
 const LANE_STEP = 16;
 const SPAN_WIDTH = 10;
+const ANCHOR_SIZE = 22;
 const SPAN_LEFT = 5;
 const CARD_GAP = 4;
 
@@ -182,27 +192,37 @@ export function createSpanTimeline(
 
     for (const span of spans) {
       const isPoint = span.kind === "point";
+      const hasAnchor = isPoint && Boolean(span.icon);
+      const anchorSize = hasAnchor ? ANCHOR_SIZE : SPAN_WIDTH;
       const laneLeft = SPAN_LEFT + span.lane * LANE_STEP;
+      const segmentLeft = hasAnchor
+        ? laneLeft - (ANCHOR_SIZE - SPAN_WIDTH) / 2
+        : laneLeft;
       const startTop = topOf(span.start);
       const endTop = topOf(span.end);
-      const segmentTop = isPoint ? startTop - SPAN_WIDTH / 2 : startTop;
+      const segmentTop = isPoint ? startTop - anchorSize / 2 : startTop;
       const segmentHeight = isPoint
-        ? SPAN_WIDTH
+        ? anchorSize
         : Math.max(SPAN_WIDTH, endTop - startTop);
 
       const segment = items.createDiv({ cls: "ote-span" });
       segment.addClass(isPoint ? "is-point" : "is-range");
       segment.style.top = `${segmentTop}px`;
       segment.style.height = `${segmentHeight}px`;
-      segment.style.left = `${laneLeft}px`;
+      segment.style.left = `${segmentLeft}px`;
       segment.setAttribute("aria-label", span.title);
       segment.setAttribute("title", span.tooltip ?? span.title);
+
+      if (hasAnchor && span.icon) {
+        segment.addClass("has-anchor");
+        renderIcon(segment, span.icon);
+      }
 
       if (span.conflict) {
         segment.addClass("is-conflict");
         const marker = items.createDiv({ cls: "ote-conflict-marker" });
         marker.style.top = `${isPoint ? startTop - 8 : startTop}px`;
-        marker.style.left = `${laneLeft + SPAN_WIDTH + 2}px`;
+        marker.style.left = `${segmentLeft + anchorSize + 2}px`;
         marker.setAttribute("aria-label", `Conflict: ${span.conflictWith?.join(", ") ?? "dependency"}`);
         marker.setAttribute("title", `Conflict: starts before ${span.conflictWith?.join(", ")}`);
       }
@@ -214,7 +234,7 @@ export function createSpanTimeline(
       if (span.plannedEnd) {
         const marker = items.createDiv({ cls: "ote-plan-marker" });
         marker.style.top = `${topOf(span.plannedEnd)}px`;
-        marker.style.left = `${laneLeft - 3}px`;
+        marker.style.left = `${segmentLeft - 3}px`;
         marker.setAttribute("aria-label", span.plannedLabel ?? "plan-ende");
         marker.setAttribute("title", span.plannedLabel ?? "plan-ende");
       }
@@ -222,13 +242,9 @@ export function createSpanTimeline(
       const card = items.createDiv({ cls: "ote-span-card" });
       const cardTop = isPoint ? startTop - 8 : startTop;
       card.style.top = `${cardTop}px`;
-      card.style.left = `${laneLeft + SPAN_WIDTH + 12}px`;
+      card.style.left = `${segmentLeft + anchorSize + 12}px`;
       card.dataset.id = span.id;
-      card.createDiv({ cls: "ote-card-title", text: span.title });
-
-      if (span.subtitle) {
-        card.createDiv({ cls: "ote-card-subtitle", text: span.subtitle });
-      }
+      renderCardContent(card, span);
 
       cards.push({ element: card, top: cardTop });
     }
@@ -239,6 +255,36 @@ export function createSpanTimeline(
   setSpans([]);
 
   return { root, setSpans };
+}
+
+function renderCardContent(card: HTMLElement, content: CardContent): void {
+  if (content.accent) {
+    card.style.setProperty("--ote-accent", content.accent);
+  }
+
+  if (content.eyebrow || content.icon) {
+    const eyebrow = card.createDiv({ cls: "ote-card-eyebrow" });
+
+    if (content.icon) {
+      const icon = eyebrow.createSpan({ cls: "ote-card-icon" });
+      renderIcon(icon, content.icon);
+    }
+
+    if (content.eyebrow) {
+      eyebrow.createSpan({ cls: "ote-card-eyebrow-text", text: content.eyebrow });
+    }
+  }
+
+  card.createDiv({ cls: "ote-card-title", text: content.title });
+
+  const meta = content.meta ?? content.subtitle;
+  if (meta) {
+    card.createDiv({ cls: "ote-card-meta", text: meta });
+  }
+
+  if (content.excerpt) {
+    card.createDiv({ cls: "ote-card-excerpt", text: content.excerpt });
+  }
 }
 
 function placeCards(cards: CardPlacement[]): void {

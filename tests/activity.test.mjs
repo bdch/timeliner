@@ -8,6 +8,7 @@ import {
   loadActivityEvents,
   parseActivityEvent,
 } from "../src/adapters/activity.ts";
+import { activityCardFields } from "../src/views/activity-render.ts";
 
 function makeApp() {
   const files = new Map();
@@ -156,4 +157,72 @@ test("activityLogPath uses the config dir", () => {
     activityLogPath(app),
     ".obsidian/plugins/obisidian-timeline/activity-log.jsonl",
   );
+});
+
+test("card fields expose eyebrow, icon, meta, and excerpt", () => {
+  const fields = activityCardFields(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "core",
+      title: "Note A",
+      path: "Notes/A.md",
+      reason: "note-edited",
+      changes: 3,
+      excerpt: "Changed line",
+    }),
+  );
+
+  assert.equal(fields.eyebrow, "Note edited");
+  assert.equal(fields.icon, "pencil");
+  assert.equal(fields.accent, "var(--color-blue)");
+  assert.equal(fields.meta, "Notes/A.md \u00b7 3 changes");
+  assert.equal(fields.excerpt, "Changed line");
+});
+
+test("captures show their origin in the eyebrow", () => {
+  const fields = activityCardFields(
+    createActivityEvent({
+      timestamp: 1,
+      type: "capture",
+      origin: "clippings",
+      title: "Capture",
+    }),
+  );
+
+  assert.equal(fields.eyebrow, "Captured \u00b7 Clippings");
+  assert.equal(fields.icon, "bookmark");
+});
+
+test("goal events use the action and the goal path", () => {
+  const fields = activityCardFields(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal reached: X",
+      goalPath: "Ziele/X.md",
+      reason: "goal-reached",
+    }),
+  );
+
+  assert.equal(fields.eyebrow, "Goal reached");
+  assert.equal(fields.icon, "target");
+  assert.equal(fields.meta, "Ziele/X.md");
+});
+
+test("a free-text reason becomes the excerpt", () => {
+  const fields = activityCardFields(
+    createActivityEvent({
+      timestamp: 1,
+      type: "task",
+      origin: "tasks",
+      title: "Task",
+      reason: "not needed anymore",
+    }),
+  );
+
+  assert.equal(fields.eyebrow, "Task");
+  assert.equal(fields.icon, "check-square");
+  assert.equal(fields.excerpt, "not needed anymore");
 });

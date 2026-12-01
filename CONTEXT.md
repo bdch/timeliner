@@ -22,6 +22,10 @@ A note in `Ziele/` carrying the tags `goal` and `timeline` and the field `showOn
 
 A rendered goal interval from `start-date` to `end-date`. Its `kind` is `range` or `point`.
 
+## Card
+
+The shared visual unit for a goal or event: eyebrow, title, meta line, optional excerpt box, and an accent color.
+
 ## Status
 
 `geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. Mapped to `gray`, `blue`, `green`, `orange`.
@@ -34,9 +38,13 @@ The original horizon preserved when `end-date` is moved to today on an achieved 
 
 A parallel track on the rail. Lanes keep overlapping spans visible.
 
+## Rail anchor
+
+The colored badge on the rail that carries a type icon. Events use it instead of a dot; point goals use it instead of a plain circle.
+
 ## Activity View
 
-Secondary view. Renders events as dots with cards on the same vertical rail.
+Secondary view. Renders events as icon anchors with cards on the same vertical rail.
 
 ## Event
 

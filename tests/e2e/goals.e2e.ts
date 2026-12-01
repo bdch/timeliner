@@ -75,6 +75,14 @@ describe("Lebensziele view in a real vault", () => {
 
     assert.equal(await countConflictMarkers(), 1);
 
+    const pointAnchors = await browser.execute(() => {
+      const view = document.querySelector(
+        '.workspace-leaf-content[data-type="ote-goals-view"]',
+      );
+      return view ? view.querySelectorAll(".ote-span.has-anchor svg").length : 0;
+    });
+    assert.equal(pointAnchors, 1);
+
     await saveScreenshot("goals-view.png");
   });
 
@@ -118,6 +126,12 @@ describe("Lebensziele view in a real vault", () => {
     });
     assert.match(await toggle.getText(), /Events: on/);
 
+    await browser.execute(() => {
+      document
+        .querySelector(".ote-goals-view .ote-events-host")
+        ?.scrollIntoView({ block: "start" });
+    });
+    await browser.pause(200);
     await saveScreenshot("goals-events-on.png");
 
     await toggle.click();
@@ -127,6 +141,10 @@ describe("Lebensziele view in a real vault", () => {
     });
     assert.match(await toggle.getText(), /Events: off/);
 
+    await browser.execute(() => {
+      document.querySelector(".ote-goals-view")?.scrollTo({ top: 0 });
+    });
+    await browser.pause(200);
     await saveScreenshot("goals-events-off.png");
   });
 
@@ -137,7 +155,11 @@ describe("Lebensziele view in a real vault", () => {
 
     await browser.waitUntil(
       async () =>
-        (await goalsView().$$(".ote-span")).length === 5,
+        (await browser.execute(() =>
+          document.querySelectorAll(
+            '.workspace-leaf-content[data-type="ote-goals-view"] .ote-span',
+          ).length,
+        )) === 5,
       { timeout: 10_000, timeoutMsg: "New goal did not appear" },
     );
 
@@ -150,7 +172,7 @@ describe("Lebensziele view in a real vault", () => {
     const pointCard = goalsView().$(
       '.ote-span-card[data-id="Ziele/Beispielziel - Punkt.md"]',
     );
-    await expect(pointCard).toHaveText(/erreicht/);
+    await expect(pointCard).toHaveText(/erreicht/i);
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
@@ -165,7 +187,7 @@ describe("Lebensziele view in a real vault", () => {
     });
 
     await browser.waitUntil(
-      async () => /verworfen/.test(await pointCard.getText()),
+      async () => /verworfen/i.test(await pointCard.getText()),
       {
         timeout: 10_000,
         timeoutMsg: "Point goal did not re-render",

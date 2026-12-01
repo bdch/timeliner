@@ -64,10 +64,41 @@ async function main(): Promise<void> {
 
     const now = Date.now();
     const events = [
-      createActivityEvent({ type: "note", origin: "core", title: "Note A", path: "Notes/A.md", timestamp: now - 1000 }),
-      createActivityEvent({ type: "task", origin: "tasks", title: "Task B", path: "TaskNotes/Tasks/B.md", timestamp: now - 2000 }),
-      createActivityEvent({ type: "capture", origin: "clippings", title: "Capture C", path: "Clippings/C.md", timestamp: now - 3000 }),
-      createActivityEvent({ type: "canvas", origin: "core", title: "Canvas D", path: "Media/Map.canvas", timestamp: now - 4000 }),
+      createActivityEvent({
+        type: "note",
+        origin: "core",
+        title: "Note A",
+        path: "Notes/A.md",
+        timestamp: now - 1000,
+        reason: "note-edited",
+        changes: 3,
+        excerpt:
+          "The first line of the edited section shows here, with the changed text visible in context.",
+      }),
+      createActivityEvent({
+        type: "task",
+        origin: "tasks",
+        title: "Task B",
+        path: "TaskNotes/Tasks/B.md",
+        timestamp: now - 2000,
+        reason: "task-completed",
+      }),
+      createActivityEvent({
+        type: "capture",
+        origin: "clippings",
+        title: "Capture C",
+        path: "Clippings/C.md",
+        timestamp: now - 3000,
+        excerpt:
+          "Highlighted excerpt from the page: the opening sentence of the clipped passage appears here as it was saved.",
+      }),
+      createActivityEvent({
+        type: "canvas",
+        origin: "core",
+        title: "Canvas D",
+        path: "Media/Map.canvas",
+        timestamp: now - 4000,
+      }),
     ];
 
     renderHeatmap(heatmapEl, events);

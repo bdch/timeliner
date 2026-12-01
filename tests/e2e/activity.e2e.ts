@@ -26,6 +26,15 @@ async function countRows(): Promise<number> {
   });
 }
 
+async function countRailAnchors(): Promise<number> {
+  return browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-activity-view"]',
+    );
+    return view ? view.querySelectorAll(".ote-row-anchor svg").length : 0;
+  });
+}
+
 async function countHeatCells(): Promise<number> {
   return browser.execute(() => {
     const view = document.querySelector(
@@ -88,6 +97,7 @@ describe("Activity view in a real vault", () => {
 
     await expect(activityView()).toBeDisplayed();
     assert.equal(await countRows(), 3);
+    assert.equal(await countRailAnchors(), 3);
     assert.ok((await countHeatCells()) >= 1);
 
     await saveScreenshot("activity-view.png");
