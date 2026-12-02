@@ -11,12 +11,17 @@ import {
   formatBucketLabel,
   generateBuckets,
   startOf,
-  zoomLabel,
   type Zoom,
 } from "../engine/time-axis";
 import { UI_TEXT, goalStatusLabel } from "../engine/strings.ts";
 
-const PX_PER_BUCKET = 64;
+const PX_PER_BUCKET: Record<Zoom, number> = {
+  year: 64,
+  month: 40,
+  week: 20,
+  day: 10,
+};
+const BUCKET_LIMIT = 5000;
 const MIN_HEIGHT = 240;
 
 const COLOR_VALUES: Record<GoalColor, string> = {
@@ -25,16 +30,6 @@ const COLOR_VALUES: Record<GoalColor, string> = {
   green: "var(--color-green)",
   orange: "var(--color-orange)",
 };
-
-export function createGoalsHeader(
-  parent: HTMLElement,
-  displayText: string,
-  zoom: Zoom,
-): void {
-  const header = parent.createDiv({ cls: "ote-header" });
-  header.createEl("h2", { text: displayText });
-  header.createSpan({ cls: "ote-zoom", text: zoomLabel(zoom) });
-}
 
 export function renderGoals(
   parent: HTMLElement,
@@ -46,8 +41,8 @@ export function renderGoals(
   parent.empty();
 
   const { from, to } = goalWindow(spans, zoom);
-  const axis = generateBuckets(from, to, zoom);
-  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET);
+  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT);
+  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET[zoom]);
 
   const timeline = createSpanTimeline(parent, {
     from,

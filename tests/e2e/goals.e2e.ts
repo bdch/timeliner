@@ -42,6 +42,15 @@ async function countConflictMarkers(): Promise<number> {
   });
 }
 
+async function countSpans(): Promise<number> {
+  return browser.execute(() => {
+    const view = document.querySelector(
+      '.workspace-leaf-content[data-type="ote-goals-view"]',
+    );
+    return view ? view.querySelectorAll(".ote-span").length : 0;
+  });
+}
+
 async function countEventRows(): Promise<number> {
   return browser.execute(() => {
     const view = document.querySelector(
@@ -87,6 +96,105 @@ describe("Goals view in a real vault", () => {
     assert.equal(pointAnchors, 1);
 
     await saveScreenshot("goals-view.png");
+  });
+
+  it("filters goals by status, color, and category", async () => {
+    await openFromCommandPalette();
+
+    const status = goalsView().$('select[data-filter="status"]');
+    const color = goalsView().$('select[data-filter="color"]');
+    const category = goalsView().$('select[data-filter="category"]');
+
+    await status.selectByVisibleText("Achieved");
+    await browser.waitUntil(async () => (await countSpans()) === 1, {
+      timeout: 10_000,
+      timeoutMsg: "Status filter did not apply",
+    });
+    await expect(goalsView().$(".ote-span-card")).toHaveText(/Punkt/);
+
+    const lane = await browser.execute(() => {
+      const span = document.querySelector(
+        '.workspace-leaf-content[data-type="ote-goals-view"] .ote-span',
+      );
+      return span ? span.getAttribute("data-lane") : "";
+    });
+    assert.equal(lane, "0");
+
+    await status.selectByVisibleText("All statuses");
+    await color.selectByVisibleText("Blue");
+    await browser.waitUntil(async () => (await countSpans()) === 1, {
+      timeout: 10_000,
+      timeoutMsg: "Color filter did not apply",
+    });
+    await expect(goalsView().$(".ote-span-card")).toHaveText(/Studium/);
+
+    await color.selectByVisibleText("All colors");
+    await category.selectByVisibleText("University");
+    await browser.waitUntil(async () => (await countSpans()) === 2, {
+      timeout: 10_000,
+      timeoutMsg: "Category filter did not apply",
+    });
+
+    await status.selectByVisibleText("Active");
+    await color.selectByVisibleText("Orange");
+    await browser.waitUntil(async () => (await countSpans()) === 0, {
+      timeout: 10_000,
+      timeoutMsg: "Combined filters did not apply",
+    });
+    await expect(goalsView().$(".ote-span-empty")).toHaveText(
+      "No goals on the timeline yet.",
+    );
+
+    await status.selectByVisibleText("All statuses");
+    await color.selectByVisibleText("All colors");
+    await category.selectByVisibleText("All categories");
+    await browser.waitUntil(async () => (await countSpans()) === 4, {
+      timeout: 10_000,
+      timeoutMsg: "Filters did not reset",
+    });
+  });
+
+  it("changes zoom labels and span positions without dropping goals", async () => {
+    await openFromCommandPalette();
+
+    const countLabel = async (): Promise<number> =>
+      browser.execute(() => {
+        const view = document.querySelector(
+          '.workspace-leaf-content[data-type="ote-goals-view"]',
+        );
+        return view ? view.querySelectorAll(".ote-axis-label").length : 0;
+      });
+    const firstSpanTop = async (): Promise<number> =>
+      browser.execute(() => {
+        const span = document.querySelector(
+          '.workspace-leaf-content[data-type="ote-goals-view"] .ote-span',
+        );
+        return span ? parseFloat((span as HTMLElement).style.top) : -1;
+      });
+
+    const yearLabels = await countLabel();
+    const yearTop = await firstSpanTop();
+
+    const monthButton = goalsView().$(
+      '//button[contains(@class,"ote-segment") and text()="Month"]',
+    );
+    await monthButton.click();
+    await browser.waitUntil(async () => (await countLabel()) > yearLabels, {
+      timeout: 10_000,
+      timeoutMsg: "Month zoom did not render",
+    });
+    await expect(monthButton).toHaveAttribute("aria-pressed", "true");
+
+    const monthLabel = await goalsView().$(".ote-axis-label").getText();
+    assert.match(monthLabel, /^[A-Z][a-z]{2} \d{4}$/);
+    assert.notEqual(await firstSpanTop(), yearTop);
+    assert.equal(await countSpans(), 4);
+
+    const yearButton = goalsView().$(
+      '//button[contains(@class,"ote-segment") and text()="Year"]',
+    );
+    await yearButton.click();
+    await expect(yearButton).toHaveAttribute("aria-pressed", "true");
   });
 
   it("toggles the event lane", async () => {

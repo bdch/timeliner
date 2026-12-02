@@ -239,6 +239,7 @@ export function createSpanTimeline(
       segment.style.top = `${segmentTop}px`;
       segment.style.height = `${segmentHeight}px`;
       segment.style.left = `${segmentLeft}px`;
+      segment.dataset.lane = String(span.lane);
       segment.setAttribute("aria-label", span.title);
       segment.setAttribute("title", span.tooltip ?? span.title);
 

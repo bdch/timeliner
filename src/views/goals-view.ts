@@ -1,11 +1,19 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
-import { isGoalPath, loadGoalSpans } from "../adapters/goals";
+import {
+  isGoalPath,
+  loadGoalSpans,
+  type GoalColor,
+  type GoalStatus,
+  type TimelineSpan,
+} from "../adapters/goals";
 import { loadActivityEvents, type ActivityEvent } from "../adapters/activity";
 import { composeGoal } from "../adapters/compose";
-import { formatDate, zoomLabel, startOf } from "../engine/time-axis";
+import { formatDate, startOf, type Zoom } from "../engine/time-axis";
 import { activityRow } from "../engine/event-card";
+import { byCategory, byColor, byStatus, queryItems } from "../engine/query";
 import { GOALS_VIEW } from "./definitions";
-import { createGoalsHeader, renderGoals } from "./goals-render";
+import { renderGoals } from "./goals-render";
+import { createGoalsControls, type GoalsControlsHandle } from "./goals-controls";
 import { createTimeline } from "../engine/render";
 import { UI_TEXT } from "../engine/strings.ts";
 import type TimelinePlugin from "../main";
@@ -13,7 +21,12 @@ import type TimelinePlugin from "../main";
 export class GoalsView extends ItemView {
   private hostEl: HTMLElement | null = null;
   private eventsEl: HTMLElement | null = null;
-  private toggleEl: HTMLElement | null = null;
+  private controls: GoalsControlsHandle | null = null;
+  private zoom: Zoom = GOALS_VIEW.defaultZoom;
+  private statusFilter: GoalStatus | "all" = "all";
+  private colorFilter: GoalColor | "all" = "all";
+  private categoryFilter = "all";
+  private categories: string[] = [];
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TimelinePlugin) {
     super(leaf);
@@ -37,18 +50,39 @@ export class GoalsView extends ItemView {
 
     const header = this.contentEl.createDiv({ cls: "ote-header" });
     header.createEl("h2", { text: GOALS_VIEW.displayText });
-    header.createSpan({
-      cls: "ote-zoom",
-      text: zoomLabel(GOALS_VIEW.defaultZoom),
-    });
 
-    this.toggleEl = header.createEl("button", {
-      cls: "ote-toggle",
-      text: this.toggleLabel(),
-    });
-    this.toggleEl.addEventListener("click", () => {
-      void this.toggleEvents();
-    });
+    this.controls = createGoalsControls(
+      this.contentEl,
+      {
+        zoom: this.zoom,
+        status: this.statusFilter,
+        color: this.colorFilter,
+        category: this.categoryFilter,
+        categories: this.categories,
+        eventsOn: this.plugin.getShowEvents(),
+      },
+      {
+        onZoom: (zoom) => {
+          this.zoom = zoom;
+          void this.refresh();
+        },
+        onStatus: (status) => {
+          this.statusFilter = status;
+          void this.refresh();
+        },
+        onColor: (color) => {
+          this.colorFilter = color;
+          void this.refresh();
+        },
+        onCategory: (category) => {
+          this.categoryFilter = category;
+          void this.refresh();
+        },
+        onToggleEvents: () => {
+          void this.toggleEvents();
+        },
+      },
+    );
 
     this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
     this.eventsEl = this.contentEl.createDiv({ cls: "ote-events-host" });
@@ -85,7 +119,7 @@ export class GoalsView extends ItemView {
   async onClose(): Promise<void> {
     this.hostEl = null;
     this.eventsEl = null;
-    this.toggleEl = null;
+    this.controls = null;
     this.contentEl.empty();
   }
 
@@ -103,24 +137,52 @@ export class GoalsView extends ItemView {
     this.eventsEl.empty();
 
     const spans = loadGoalSpans(this.app);
-    const zoom = GOALS_VIEW.defaultZoom;
+    this.categories = collectCategories(spans);
 
+    if (
+      this.categoryFilter !== "all" &&
+      !this.categories.includes(this.categoryFilter)
+    ) {
+      this.categoryFilter = "all";
+    }
+
+    const visible = this.filteredSpans(spans);
     const eventsByGoal = this.plugin.getShowEvents()
-      ? await this.loadEventsByGoal(spans)
+      ? await this.loadEventsByGoal(visible)
       : undefined;
 
-    renderGoals(this.hostEl, spans, zoom, eventsByGoal, (date) => {
-      const snapped = startOf(date, zoom);
+    renderGoals(this.hostEl, visible, this.zoom, eventsByGoal, (date) => {
+      const snapped = startOf(date, this.zoom);
       void this.createGoal(snapped);
     });
 
-    if (this.toggleEl) {
-      this.toggleEl.setText(this.toggleLabel());
-    }
+    this.controls?.update({
+      zoom: this.zoom,
+      status: this.statusFilter,
+      color: this.colorFilter,
+      category: this.categoryFilter,
+      categories: this.categories,
+      eventsOn: this.plugin.getShowEvents(),
+    });
 
     if (this.plugin.getShowEvents()) {
-      await this.renderEvents(spans);
+      await this.renderEvents(visible);
     }
+  }
+
+  private filteredSpans(spans: readonly TimelineSpan[]): TimelineSpan[] {
+    return queryItems<TimelineSpan>(
+      spans,
+      byStatus<TimelineSpan>(
+        this.statusFilter === "all" ? [] : [this.statusFilter],
+      ),
+      byColor<TimelineSpan>(
+        this.colorFilter === "all" ? [] : [this.colorFilter],
+      ),
+      byCategory<TimelineSpan>(
+        this.categoryFilter === "all" ? [] : [this.categoryFilter],
+      ),
+    );
   }
 
   private async toggleEvents(): Promise<void> {
@@ -128,14 +190,8 @@ export class GoalsView extends ItemView {
     await this.refresh();
   }
 
-  private toggleLabel(): string {
-    return this.plugin.getShowEvents()
-      ? UI_TEXT.goals.eventsOn
-      : UI_TEXT.goals.eventsOff;
-  }
-
   private async loadEventsByGoal(
-    spans: ReturnType<typeof loadGoalSpans>,
+    spans: readonly TimelineSpan[],
   ): Promise<Map<string, ActivityEvent[]>> {
     const events = await loadActivityEvents(this.app);
     const goalPaths = new Set(spans.map((span) => span.path));
@@ -154,7 +210,7 @@ export class GoalsView extends ItemView {
     return map;
   }
 
-  private async renderEvents(spans: ReturnType<typeof loadGoalSpans>): Promise<void> {
+  private async renderEvents(spans: readonly TimelineSpan[]): Promise<void> {
     if (!this.eventsEl) {
       return;
     }
@@ -186,4 +242,16 @@ export class GoalsView extends ItemView {
       },
     ]);
   }
+}
+
+function collectCategories(spans: readonly TimelineSpan[]): string[] {
+  const categories = new Set<string>();
+
+  for (const span of spans) {
+    for (const category of span.categories) {
+      categories.add(category);
+    }
+  }
+
+  return [...categories].sort((left, right) => left.localeCompare(right));
 }

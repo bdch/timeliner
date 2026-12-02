@@ -28,6 +28,21 @@ export const UI_TEXT = {
     "gefährdet": "At risk",
     verworfen: "Abandoned",
   } as Record<string, string>,
+  colors: {
+    gray: "Gray",
+    blue: "Blue",
+    green: "Green",
+    orange: "Orange",
+  } as Record<string, string>,
+  filters: {
+    status: "Status",
+    color: "Color",
+    category: "Category",
+    allStatuses: "All statuses",
+    allColors: "All colors",
+    allCategories: "All categories",
+  },
+  zoom: "Zoom",
   activity: {
     newNote: "New note",
     newTask: "New task",

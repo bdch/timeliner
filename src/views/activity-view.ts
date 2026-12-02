@@ -21,6 +21,7 @@ import {
   renderHeatmap,
   type ActivityChipId,
 } from "./activity-render";
+import { createChoiceButton, setChoiceState } from "./controls";
 
 const TYPE_CHIPS: readonly { label: string; value: ActivityChipId }[] = [
   { label: "All", value: "all" },
@@ -301,23 +302,6 @@ export class ActivityView extends ItemView {
       setChoiceState(button, zoom === this.zoom);
     }
   }
-}
-
-function createChoiceButton(
-  parent: HTMLElement,
-  cls: string,
-  label: string,
-  onSelect: () => void,
-): HTMLButtonElement {
-  const button = parent.createEl("button", { cls, text: label });
-  button.setAttribute("type", "button");
-  button.addEventListener("click", onSelect);
-  return button;
-}
-
-function setChoiceState(button: HTMLButtonElement, active: boolean): void {
-  button.setAttribute("aria-pressed", String(active));
-  button.toggleClass("is-active", active);
 }
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {

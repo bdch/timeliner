@@ -3,7 +3,8 @@ import {
   type TimelineSpan,
 } from "../../src/adapters/goals";
 import { createActivityEvent } from "../../src/adapters/activity";
-import { createGoalsHeader, renderGoals } from "../../src/views/goals-render";
+import { renderGoals } from "../../src/views/goals-render";
+import { createGoalsControls } from "../../src/views/goals-controls";
 import {
   activityGroups,
   createActivityHeader,
@@ -126,15 +127,40 @@ async function main(): Promise<void> {
     document.body.dataset.spans = String(events.length);
   } else {
     app.addClass("ote-view", "ote-goals-view");
-    createGoalsHeader(app, GOALS_VIEW.displayText, GOALS_VIEW.defaultZoom);
 
-    const host = app.createDiv({ cls: "ote-timeline-host" });
     let spans = state === "empty" ? [] : await loadFixtureSpans();
 
     if (state === "point") {
       spans = spans.filter((span) => span.kind === "point");
     }
 
+    const header = app.createDiv({ cls: "ote-header" });
+    header.createEl("h2", { text: GOALS_VIEW.displayText });
+
+    const categories = [
+      ...new Set(spans.flatMap((span) => span.categories)),
+    ].sort((left, right) => left.localeCompare(right));
+
+    createGoalsControls(
+      app,
+      {
+        zoom: GOALS_VIEW.defaultZoom,
+        status: "all",
+        color: "all",
+        category: "all",
+        categories,
+        eventsOn: false,
+      },
+      {
+        onZoom: () => {},
+        onStatus: () => {},
+        onColor: () => {},
+        onCategory: () => {},
+        onToggleEvents: () => {},
+      },
+    );
+
+    const host = app.createDiv({ cls: "ote-timeline-host" });
     renderGoals(host, spans, GOALS_VIEW.defaultZoom);
     document.body.dataset.spans = String(spans.length);
   }

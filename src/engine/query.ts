@@ -3,6 +3,8 @@ export interface FilterableItem {
   readonly tags?: readonly string[];
   readonly type?: string;
   readonly status?: string;
+  readonly color?: string;
+  readonly categories?: readonly string[];
   readonly start?: Date;
   readonly end?: Date;
 }
@@ -84,6 +86,34 @@ export function byStatus<T extends FilterableItem>(
 
   return (item) =>
     item.status !== undefined && wanted.includes(normalizeValue(item.status));
+}
+
+export function byColor<T extends FilterableItem>(
+  colors: readonly string[],
+): ItemFilter<T> {
+  const wanted = colors.map(normalizeValue);
+
+  if (wanted.length === 0) {
+    return () => true;
+  }
+
+  return (item) =>
+    item.color !== undefined && wanted.includes(normalizeValue(item.color));
+}
+
+export function byCategory<T extends FilterableItem>(
+  categories: readonly string[],
+): ItemFilter<T> {
+  const wanted = categories.map(normalizeValue);
+
+  if (wanted.length === 0) {
+    return () => true;
+  }
+
+  return (item) => {
+    const present = (item.categories ?? []).map(normalizeValue);
+    return wanted.some((category) => present.includes(category));
+  };
 }
 
 export function queryItems<T extends FilterableItem>(

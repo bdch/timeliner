@@ -56,6 +56,21 @@ var UI_TEXT = {
     "gef\xE4hrdet": "At risk",
     verworfen: "Abandoned"
   },
+  colors: {
+    gray: "Gray",
+    blue: "Blue",
+    green: "Green",
+    orange: "Orange"
+  },
+  filters: {
+    status: "Status",
+    color: "Color",
+    category: "Category",
+    allStatuses: "All statuses",
+    allColors: "All colors",
+    allCategories: "All categories"
+  },
+  zoom: "Zoom",
   activity: {
     newNote: "New note",
     newTask: "New task",
@@ -510,6 +525,7 @@ function createSpanTimeline(parent, options) {
       segment.style.top = `${segmentTop}px`;
       segment.style.height = `${segmentHeight}px`;
       segment.style.left = `${segmentLeft}px`;
+      segment.dataset.lane = String(span.lane);
       segment.setAttribute("aria-label", span.title);
       segment.setAttribute("title", span.tooltip ?? span.title);
       if (hasAnchor && span.icon) {
@@ -604,6 +620,7 @@ function clampRatio(value) {
 }
 
 // src/engine/time-axis.ts
+var ZOOM_LEVELS = ["day", "week", "month", "year"];
 function startOf(date, zoom) {
   const result = new Date(date.getTime());
   result.setHours(0, 0, 0, 0);
@@ -1134,6 +1151,36 @@ function formatDayLabel(date) {
   });
 }
 
+// src/views/controls.ts
+function createChoiceButton(parent, cls, label, onSelect) {
+  const button = parent.createEl("button", { cls, text: label });
+  button.setAttribute("type", "button");
+  button.addEventListener("click", onSelect);
+  return button;
+}
+function setChoiceState(button, active) {
+  button.setAttribute("aria-pressed", String(active));
+  button.classList.toggle("is-active", active);
+}
+function createFilterSelect(parent, name, label, options, value, onChange) {
+  const wrap = parent.createEl("label", { cls: "ote-filter" });
+  wrap.createSpan({ cls: "ote-filter-label", text: label });
+  const select = wrap.createEl("select", { cls: "ote-filter-select" });
+  select.dataset.filter = name;
+  select.setAttribute("aria-label", label);
+  fillSelect(select, options, value);
+  select.addEventListener("change", () => onChange(select.value));
+  return select;
+}
+function fillSelect(select, options, value) {
+  select.empty();
+  for (const option of options) {
+    const element = select.createEl("option", { text: option.label });
+    element.value = option.value;
+  }
+  select.value = value;
+}
+
 // src/views/activity-view.ts
 var TYPE_CHIPS = [
   { label: "All", value: "all" },
@@ -1366,16 +1413,6 @@ var ActivityView = class extends import_obsidian.ItemView {
     }
   }
 };
-function createChoiceButton(parent, cls, label, onSelect) {
-  const button = parent.createEl("button", { cls, text: label });
-  button.setAttribute("type", "button");
-  button.addEventListener("click", onSelect);
-  return button;
-}
-function setChoiceState(button, active) {
-  button.setAttribute("aria-pressed", String(active));
-  button.toggleClass("is-active", active);
-}
 function sameStrings(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
@@ -1384,12 +1421,18 @@ function sameStrings(left, right) {
 var import_obsidian2 = require("obsidian");
 
 // src/adapters/goals.ts
-var STATUSES = [
+var GOAL_STATUSES = [
   "geplant",
   "aktiv",
   "erreicht",
   "gef\xE4hrdet",
   "verworfen"
+];
+var GOAL_COLORS = [
+  "gray",
+  "blue",
+  "green",
+  "orange"
 ];
 function colorForStatus(status) {
   if (status === "aktiv") {
@@ -1507,7 +1550,7 @@ function loadGoalSpans(app, folder = "Ziele") {
 }
 function parseStatus(value) {
   const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return STATUSES.find((status) => status === normalized) ?? "geplant";
+  return GOAL_STATUSES.find((status) => status === normalized) ?? "geplant";
 }
 function splitTags(value) {
   return toValues(value, /[,\s]+/).map(
@@ -1552,8 +1595,49 @@ function normalizePath(path) {
   return path.trim().replace(/\\/g, "/").toLowerCase();
 }
 
+// src/engine/query.ts
+function allOf(...filters) {
+  return (item) => filters.every((filter) => filter(item));
+}
+function byStatus(statuses) {
+  const wanted = statuses.map(normalizeValue);
+  if (wanted.length === 0) {
+    return () => true;
+  }
+  return (item) => item.status !== void 0 && wanted.includes(normalizeValue(item.status));
+}
+function byColor(colors) {
+  const wanted = colors.map(normalizeValue);
+  if (wanted.length === 0) {
+    return () => true;
+  }
+  return (item) => item.color !== void 0 && wanted.includes(normalizeValue(item.color));
+}
+function byCategory(categories) {
+  const wanted = categories.map(normalizeValue);
+  if (wanted.length === 0) {
+    return () => true;
+  }
+  return (item) => {
+    const present = (item.categories ?? []).map(normalizeValue);
+    return wanted.some((category) => present.includes(category));
+  };
+}
+function queryItems(items, ...filters) {
+  return items.filter(allOf(...filters));
+}
+function normalizeValue(value) {
+  return value.trim().toLowerCase();
+}
+
 // src/views/goals-render.ts
-var PX_PER_BUCKET = 64;
+var PX_PER_BUCKET = {
+  year: 64,
+  month: 40,
+  week: 20,
+  day: 10
+};
+var BUCKET_LIMIT = 5e3;
 var MIN_HEIGHT = 240;
 var COLOR_VALUES = {
   gray: "var(--text-muted)",
@@ -1564,8 +1648,8 @@ var COLOR_VALUES = {
 function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
   parent.empty();
   const { from, to } = goalWindow(spans, zoom);
-  const axis = generateBuckets(from, to, zoom);
-  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET);
+  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT);
+  const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET[zoom]);
   const timeline = createSpanTimeline(parent, {
     from,
     to,
@@ -1637,6 +1721,96 @@ function goalWindow(spans, zoom) {
   return { from, to };
 }
 
+// src/views/goals-controls.ts
+function createGoalsControls(parent, initial, handlers) {
+  const bar = parent.createDiv({ cls: "ote-goals-controls" });
+  const statusSelect = createFilterSelect(
+    bar,
+    "status",
+    UI_TEXT.filters.status,
+    [
+      { value: "all", label: UI_TEXT.filters.allStatuses },
+      ...GOAL_STATUSES.map((status) => ({
+        value: status,
+        label: goalStatusLabel(status)
+      }))
+    ],
+    initial.status,
+    (value) => handlers.onStatus(value === "all" ? "all" : value)
+  );
+  const colorSelect = createFilterSelect(
+    bar,
+    "color",
+    UI_TEXT.filters.color,
+    [
+      { value: "all", label: UI_TEXT.filters.allColors },
+      ...GOAL_COLORS.map((color) => ({
+        value: color,
+        label: UI_TEXT.colors[color] ?? color
+      }))
+    ],
+    initial.color,
+    (value) => handlers.onColor(value === "all" ? "all" : value)
+  );
+  let categories = initial.categories;
+  const categorySelect = createFilterSelect(
+    bar,
+    "category",
+    UI_TEXT.filters.category,
+    categoryOptions(categories),
+    initial.category,
+    handlers.onCategory
+  );
+  const zoomGroup = bar.createDiv({ cls: "ote-segmented" });
+  zoomGroup.setAttribute("role", "group");
+  zoomGroup.setAttribute("aria-label", UI_TEXT.zoom);
+  const zoomButtons = /* @__PURE__ */ new Map();
+  for (const zoom of ZOOM_LEVELS) {
+    zoomButtons.set(
+      zoom,
+      createChoiceButton(
+        zoomGroup,
+        "ote-segment",
+        zoomLabel(zoom),
+        () => handlers.onZoom(zoom)
+      )
+    );
+  }
+  const eventsButton = bar.createEl("button", { cls: "ote-toggle" });
+  eventsButton.addEventListener("click", handlers.onToggleEvents);
+  const update = (state) => {
+    statusSelect.value = state.status;
+    colorSelect.value = state.color;
+    if (sameStrings2(categories, state.categories)) {
+      categorySelect.value = state.category;
+    } else {
+      categories = state.categories;
+      fillSelect(categorySelect, categoryOptions(categories), state.category);
+    }
+    for (const [zoom, button] of zoomButtons) {
+      setChoiceState(button, zoom === state.zoom);
+    }
+    eventsButton.textContent = state.eventsOn ? UI_TEXT.goals.eventsOn : UI_TEXT.goals.eventsOff;
+  };
+  update(initial);
+  return { update };
+}
+function categoryOptions(categories) {
+  return [
+    { value: "all", label: UI_TEXT.filters.allCategories },
+    ...categories.map((category) => ({
+      value: category,
+      label: categoryLabel(category)
+    }))
+  ];
+}
+function categoryLabel(category) {
+  return category.replace(/^\[\[/, "").replace(/\]\]$/, "");
+}
+function sameStrings2(left, right) {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 // src/views/goals-view.ts
 var GoalsView = class extends import_obsidian2.ItemView {
   constructor(leaf, plugin) {
@@ -1645,7 +1819,12 @@ var GoalsView = class extends import_obsidian2.ItemView {
   }
   hostEl = null;
   eventsEl = null;
-  toggleEl = null;
+  controls = null;
+  zoom = GOALS_VIEW.defaultZoom;
+  statusFilter = "all";
+  colorFilter = "all";
+  categoryFilter = "all";
+  categories = [];
   getViewType() {
     return GOALS_VIEW.type;
   }
@@ -1660,17 +1839,38 @@ var GoalsView = class extends import_obsidian2.ItemView {
     this.contentEl.addClass("ote-view", "ote-goals-view");
     const header = this.contentEl.createDiv({ cls: "ote-header" });
     header.createEl("h2", { text: GOALS_VIEW.displayText });
-    header.createSpan({
-      cls: "ote-zoom",
-      text: zoomLabel(GOALS_VIEW.defaultZoom)
-    });
-    this.toggleEl = header.createEl("button", {
-      cls: "ote-toggle",
-      text: this.toggleLabel()
-    });
-    this.toggleEl.addEventListener("click", () => {
-      void this.toggleEvents();
-    });
+    this.controls = createGoalsControls(
+      this.contentEl,
+      {
+        zoom: this.zoom,
+        status: this.statusFilter,
+        color: this.colorFilter,
+        category: this.categoryFilter,
+        categories: this.categories,
+        eventsOn: this.plugin.getShowEvents()
+      },
+      {
+        onZoom: (zoom) => {
+          this.zoom = zoom;
+          void this.refresh();
+        },
+        onStatus: (status) => {
+          this.statusFilter = status;
+          void this.refresh();
+        },
+        onColor: (color) => {
+          this.colorFilter = color;
+          void this.refresh();
+        },
+        onCategory: (category) => {
+          this.categoryFilter = category;
+          void this.refresh();
+        },
+        onToggleEvents: () => {
+          void this.toggleEvents();
+        }
+      }
+    );
     this.hostEl = this.contentEl.createDiv({ cls: "ote-timeline-host" });
     this.eventsEl = this.contentEl.createDiv({ cls: "ote-events-host" });
     this.registerEvent(
@@ -1700,7 +1900,7 @@ var GoalsView = class extends import_obsidian2.ItemView {
   async onClose() {
     this.hostEl = null;
     this.eventsEl = null;
-    this.toggleEl = null;
+    this.controls = null;
     this.contentEl.empty();
   }
   async createGoal(date) {
@@ -1714,25 +1914,45 @@ var GoalsView = class extends import_obsidian2.ItemView {
     this.hostEl.empty();
     this.eventsEl.empty();
     const spans = loadGoalSpans(this.app);
-    const zoom = GOALS_VIEW.defaultZoom;
-    const eventsByGoal = this.plugin.getShowEvents() ? await this.loadEventsByGoal(spans) : void 0;
-    renderGoals(this.hostEl, spans, zoom, eventsByGoal, (date) => {
-      const snapped = startOf(date, zoom);
+    this.categories = collectCategories(spans);
+    if (this.categoryFilter !== "all" && !this.categories.includes(this.categoryFilter)) {
+      this.categoryFilter = "all";
+    }
+    const visible = this.filteredSpans(spans);
+    const eventsByGoal = this.plugin.getShowEvents() ? await this.loadEventsByGoal(visible) : void 0;
+    renderGoals(this.hostEl, visible, this.zoom, eventsByGoal, (date) => {
+      const snapped = startOf(date, this.zoom);
       void this.createGoal(snapped);
     });
-    if (this.toggleEl) {
-      this.toggleEl.setText(this.toggleLabel());
-    }
+    this.controls?.update({
+      zoom: this.zoom,
+      status: this.statusFilter,
+      color: this.colorFilter,
+      category: this.categoryFilter,
+      categories: this.categories,
+      eventsOn: this.plugin.getShowEvents()
+    });
     if (this.plugin.getShowEvents()) {
-      await this.renderEvents(spans);
+      await this.renderEvents(visible);
     }
+  }
+  filteredSpans(spans) {
+    return queryItems(
+      spans,
+      byStatus(
+        this.statusFilter === "all" ? [] : [this.statusFilter]
+      ),
+      byColor(
+        this.colorFilter === "all" ? [] : [this.colorFilter]
+      ),
+      byCategory(
+        this.categoryFilter === "all" ? [] : [this.categoryFilter]
+      )
+    );
   }
   async toggleEvents() {
     await this.plugin.setShowEvents(!this.plugin.getShowEvents());
     await this.refresh();
-  }
-  toggleLabel() {
-    return this.plugin.getShowEvents() ? UI_TEXT.goals.eventsOn : UI_TEXT.goals.eventsOff;
   }
   async loadEventsByGoal(spans) {
     const events = await loadActivityEvents(this.app);
@@ -1776,6 +1996,15 @@ var GoalsView = class extends import_obsidian2.ItemView {
     ]);
   }
 };
+function collectCategories(spans) {
+  const categories = /* @__PURE__ */ new Set();
+  for (const span of spans) {
+    for (const category of span.categories) {
+      categories.add(category);
+    }
+  }
+  return [...categories].sort((left, right) => left.localeCompare(right));
+}
 
 // src/adapters/goal-watch.ts
 var GoalWatcher = class {

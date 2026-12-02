@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   allOf,
+  byCategory,
+  byColor,
   byFolder,
   byStatus,
   byTags,
@@ -16,6 +18,8 @@ const goals = [
     tags: ["goal", "timeline"],
     type: "range",
     status: "aktiv",
+    color: "blue",
+    categories: ["University"],
     start: new Date(2024, 9, 1),
     end: new Date(2028, 2, 31),
   },
@@ -24,6 +28,8 @@ const goals = [
     tags: ["goal"],
     type: "point",
     status: "erreicht",
+    color: "green",
+    categories: ["Trips"],
     start: new Date(2025, 5, 1),
     end: new Date(2025, 5, 1),
   },
@@ -31,6 +37,7 @@ const goals = [
     path: "Notes/Idee.md",
     tags: ["note"],
     type: "note",
+    categories: ["Ideas"],
     start: new Date(2026, 0, 1),
     end: new Date(2026, 0, 1),
   },
@@ -60,9 +67,32 @@ test("empty filters do not constrain", () => {
     byFolder(""),
     byType([]),
     byStatus([]),
+    byColor([]),
+    byCategory([]),
   );
 
   assert.equal(goals.filter(everything).length, goals.length);
+});
+
+test("color and category combine with the other filters", () => {
+  const result = queryItems(
+    goals,
+    byStatus(["aktiv"]),
+    byColor(["BLUE"]),
+    byCategory(["university"]),
+  );
+
+  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Studium.md"]);
+});
+
+test("color and category match any selected value", () => {
+  const result = queryItems(
+    goals,
+    byColor(["green", "blue"]),
+    byCategory(["Trips"]),
+  );
+
+  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Auswandern.md"]);
 });
 
 test("window includes overlapping ranges and points on the boundary", () => {

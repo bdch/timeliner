@@ -34,12 +34,19 @@ export interface GoalNote {
   readonly frontmatter: Record<string, unknown>;
 }
 
-const STATUSES: readonly GoalStatus[] = [
+export const GOAL_STATUSES: readonly GoalStatus[] = [
   "geplant",
   "aktiv",
   "erreicht",
   "gefährdet",
   "verworfen",
+];
+
+export const GOAL_COLORS: readonly GoalColor[] = [
+  "gray",
+  "blue",
+  "green",
+  "orange",
 ];
 
 export function colorForStatus(status: GoalStatus): GoalColor {
@@ -197,7 +204,7 @@ export function loadGoalSpans(app: App, folder = "Ziele"): TimelineSpan[] {
 
 function parseStatus(value: unknown): GoalStatus {
   const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return STATUSES.find((status) => status === normalized) ?? "geplant";
+  return GOAL_STATUSES.find((status) => status === normalized) ?? "geplant";
 }
 
 function splitTags(value: unknown): string[] {
