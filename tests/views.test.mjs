@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import {
   ACTIVITY_VIEW,
@@ -7,17 +7,46 @@ import {
   VIEW_DEFINITIONS,
 } from "../src/views/definitions.ts";
 
+const EXPECTED_VIEWS = ["Goals", "Activity"];
+
 test("defines two distinct views", () => {
-  assert.equal(VIEW_DEFINITIONS.length, 2);
-  assert.equal(new Set(VIEW_DEFINITIONS.map((view) => view.type)).size, 2);
+  assert.equal(VIEW_DEFINITIONS.length, EXPECTED_VIEWS.length);
+  assert.deepEqual(
+    new Set(VIEW_DEFINITIONS.map((view) => view.type)).size,
+    VIEW_DEFINITIONS.length,
+  );
   assert.deepEqual(
     VIEW_DEFINITIONS.map((view) => view.displayText),
-    ["Goals", "Activity"],
+    EXPECTED_VIEWS,
   );
   assert.deepEqual(
     VIEW_DEFINITIONS.map((view) => view.defaultZoom),
     ["year", "week"],
   );
+  assert.equal(
+    new Set(VIEW_DEFINITIONS.map((view) => view.openCommandId)).size,
+    VIEW_DEFINITIONS.length,
+  );
+
+  for (const view of VIEW_DEFINITIONS) {
+    assert.equal(typeof view.load, "function");
+  }
+});
+
+test("every view module has exactly one definition", async () => {
+  const dir = new URL("../src/views/", import.meta.url);
+  const files = (await readdir(dir)).filter((file) =>
+    file.endsWith("-view.ts"),
+  );
+  const source = await readFile(new URL("definitions.ts", dir), "utf8");
+
+  assert.ok(files.length > 0);
+
+  for (const file of files) {
+    const specifier = `import("./${file.slice(0, -3)}")`;
+    const count = source.split(specifier).length - 1;
+    assert.equal(count, 1, `${file} needs exactly one definition`);
+  }
 });
 
 test("both views consume the shared engine", async () => {
@@ -34,6 +63,32 @@ test("both views consume the shared engine", async () => {
   const activityView = await read("activity-view.ts");
   assert.match(activityView, /from "\.\.\/engine\/render"/);
   assert.match(activityView, /from "\.\.\/engine\/time-axis"/);
+});
+
+test("the engine never imports an adapter", async () => {
+  const dir = new URL("../src/engine/", import.meta.url);
+  const files = (await readdir(dir, { recursive: true }))
+    .filter((file) => file.endsWith(".ts"))
+    .map((file) => file.replace(/\\/g, "/"));
+
+  assert.ok(files.length > 0);
+
+  for (const file of files) {
+    const source = await readFile(new URL(file, dir), "utf8");
+    assert.doesNotMatch(source, /adapters\//, file);
+  }
+});
+
+test("plugin wiring uses the view and command modules", async () => {
+  const main = await readFile(
+    new URL("../src/main.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(main, /registerViews\(this\)/);
+  assert.match(main, /registerCommands\(this\)/);
+  assert.doesNotMatch(main, /class TimelineSettingTab/);
+  assert.doesNotMatch(main, /composeGoal|logSampleActivity/);
 });
 
 test("bundle registers both views", async () => {

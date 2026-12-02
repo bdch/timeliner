@@ -10,8 +10,8 @@ import {
 } from "../engine/render";
 import { UI_TEXT } from "../engine/strings.ts";
 import { zoomLabel, type Zoom } from "../engine/time-axis";
-import { ACTIVITY_VIEW } from "./definitions";
 import { composeNote, composeTask } from "../adapters/compose";
+import { ACTIVITY_VIEW } from "./definitions";
 import {
   ACTIVITY_TYPE_GROUPS,
   activityGroups,
@@ -309,4 +309,8 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
     left.length === right.length &&
     left.every((value, index) => value === right[index])
   );
+}
+
+export function create(leaf: WorkspaceLeaf): ActivityView {
+  return new ActivityView(leaf);
 }

@@ -6,6 +6,13 @@ Domain language for the Obsidian Timeline Engine. Terms only, no decisions.
 
 Shared rendering and query layer for time-based views. Provides the time axis, zoom levels, filters, rail rendering, lanes, and click-to-insert semantics.
 
+## Layer
+
+- `adapters/` reads and writes vault data.
+- `engine/` provides time axis, query, and rendering without importing an adapter.
+- `plugin/` wires lifecycle, views, commands, and settings.
+- `views/` holds the view definitions, lazy view loading, rendering, controls, and shared event cards.
+
 ## ItemView
 
 An Obsidian workspace view registered by the plugin. This plugin registers two: Goals View and Activity View.

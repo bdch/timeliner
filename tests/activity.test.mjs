@@ -16,7 +16,7 @@ import {
   folderOptions,
   heatmapCells,
 } from "../src/views/activity-render.ts";
-import { activityCardContent } from "../src/engine/event-card.ts";
+import { activityCardContent } from "../src/views/event-card.ts";
 
 function makeApp() {
   const files = new Map();

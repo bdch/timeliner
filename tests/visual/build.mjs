@@ -42,6 +42,7 @@ await build({
   format: "esm",
   target: "es2022",
   platform: "browser",
+  alias: { obsidian: path.join(here, "obsidian-stub.ts") },
   outfile: path.join(outDir, "harness.js"),
   logLevel: "info",
 });

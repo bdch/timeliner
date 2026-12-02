@@ -9,7 +9,7 @@ import {
 import { loadActivityEvents, type ActivityEvent } from "../adapters/activity";
 import { composeGoal } from "../adapters/compose";
 import { formatDate, startOf, type Zoom } from "../engine/time-axis";
-import { activityRow } from "../engine/event-card";
+import { activityRow } from "./event-card";
 import { byCategory, byColor, byStatus, queryItems } from "../engine/query";
 import { GOALS_VIEW } from "./definitions";
 import { renderGoals } from "./goals-render";
@@ -254,4 +254,11 @@ function collectCategories(spans: readonly TimelineSpan[]): string[] {
   }
 
   return [...categories].sort((left, right) => left.localeCompare(right));
+}
+
+export function create(
+  leaf: WorkspaceLeaf,
+  plugin: TimelinePlugin,
+): GoalsView {
+  return new GoalsView(leaf, plugin);
 }

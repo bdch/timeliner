@@ -4,7 +4,7 @@ import {
   compareActivityEvents,
   eventFolder,
 } from "../adapters/activity.ts";
-import { ACTIVITY_TYPE_META, activityRow } from "../engine/event-card.ts";
+import { ACTIVITY_TYPE_META, activityRow } from "./event-card.ts";
 import { UI_TEXT } from "../engine/strings.ts";
 import type {
   TimelineGroup,

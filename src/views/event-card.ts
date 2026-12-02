@@ -4,8 +4,8 @@ import type {
   ActivityType,
 } from "../adapters/activity";
 import { activityEventPath } from "../adapters/activity.ts";
-import type { CardContent, TimelineRow } from "./render.ts";
-import { goalStatusLabel } from "./strings.ts";
+import type { CardContent, TimelineRow } from "../engine/render.ts";
+import { goalStatusLabel } from "../engine/strings.ts";
 
 export interface ActivityTypeMeta {
   readonly plural: string;
