@@ -116,6 +116,7 @@ function iconFor(event: ActivityEvent): string {
       return "target";
     case "status-changed":
     case "replanned":
+    case "reopened":
       return "refresh-cw";
     case "captured":
       return "bookmark";

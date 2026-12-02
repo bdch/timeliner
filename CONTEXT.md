@@ -68,7 +68,7 @@ An append-only record of a transition. Has a type, an action, an origin, a times
 
 ## Action
 
-The transition recorded by an event: `created`, `edited`, `completed`, `killed`, `reached`, `replanned`, `status-changed`, or `captured`. It comes from the emitter that observed the transition.
+The transition recorded by an event: `created`, `edited`, `completed`, `killed`, `reopened`, `reached`, `replanned`, `status-changed`, or `captured`. It comes from the emitter that observed the transition.
 
 ## reason
 

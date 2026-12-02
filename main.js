@@ -48,6 +48,7 @@ var ACTIVITY_ACTIONS = [
   "edited",
   "completed",
   "killed",
+  "reopened",
   "reached",
   "replanned",
   "status-changed",
@@ -69,6 +70,7 @@ var LEGACY_REASON_ACTIONS = {
   "task-created": "created",
   "task-completed": "completed",
   "task-killed": "killed",
+  "task-reopened": "reopened",
   "goal-created": "created",
   "goal-reached": "reached",
   "goal-status-changed": "status-changed",
@@ -839,6 +841,7 @@ function iconFor(event) {
       return "target";
     case "status-changed":
     case "replanned":
+    case "reopened":
       return "refresh-cw";
     case "captured":
       return "bookmark";

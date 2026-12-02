@@ -279,6 +279,36 @@ test("legacy reason codes become actions", () => {
   assert.equal(fields.excerpt, undefined);
 });
 
+test("reopened tasks normalize and render", () => {
+  const event = createActivityEvent({
+    timestamp: 1,
+    type: "task",
+    origin: "tasks",
+    title: "Task reopened",
+    reason: "task-reopened",
+  });
+
+  assert.equal(event.action, "reopened");
+  assert.equal(event.reason, undefined);
+
+  const fields = activityCardContent(event);
+  assert.equal(fields.eyebrow, "Task reopened");
+  assert.equal(fields.icon, "refresh-cw");
+});
+
+test("parsing keeps an explicit reopened action", () => {
+  const event = parseActivityEvent({
+    id: "x",
+    timestamp: 1,
+    type: "task",
+    origin: "tasks",
+    title: "Task",
+    action: "reopened",
+  });
+
+  assert.equal(event?.action, "reopened");
+});
+
 test("parsing maps legacy reasons and keeps free text", () => {
   const legacy = parseActivityEvent({
     id: "x",
