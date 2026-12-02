@@ -29,6 +29,7 @@ const COLOR_VALUES: Record<GoalColor, string> = {
   blue: "var(--color-blue)",
   green: "var(--color-green)",
   orange: "var(--color-orange)",
+  red: "var(--color-red)",
 };
 
 export function renderGoals(
@@ -37,11 +38,12 @@ export function renderGoals(
   zoom: Zoom,
   eventsByGoal?: Map<string, readonly ActivityEvent[]>,
   onAxisClick?: (date: Date) => void,
+  locale = "en-US",
 ): void {
   parent.empty();
 
   const { from, to } = goalWindow(spans, zoom);
-  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT);
+  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT, locale);
   const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET[zoom]);
 
   const timeline = createSpanTimeline(parent, {
@@ -57,7 +59,13 @@ export function renderGoals(
   const conflicts = goalConflicts(spans);
   timeline.setSpans(
     spans.map((span, index) =>
-      toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path), conflicts.get(span.path)),
+      toRow(
+        span,
+        lanes[index] ?? 0,
+        eventsByGoal?.get(span.path),
+        conflicts.get(span.path),
+        locale,
+      ),
     ),
   );
 }
@@ -67,11 +75,12 @@ function toRow(
   lane: number,
   events?: readonly ActivityEvent[],
   conflictWith?: readonly string[],
+  locale = "en-US",
 ): TimelineSpanRow {
   const dates =
     span.kind === "point"
-      ? formatBucketLabel(span.start, "month")
-      : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
+      ? formatBucketLabel(span.start, "month", locale)
+      : `${formatBucketLabel(span.start, "month", locale)} - ${formatBucketLabel(span.end, "month", locale)}`;
 
   const deviation =
     span.status === "erreicht" && span.plannedEnd && span.endExplicit
@@ -91,7 +100,10 @@ function toRow(
   return {
     id: span.path,
     title: span.title,
-    eyebrow: goalStatusLabel(span.status),
+    eyebrow:
+      span.status === "unknown"
+        ? span.rawStatus || UI_TEXT.statusLabels.unknown
+        : goalStatusLabel(span.status),
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
     meta,
@@ -103,7 +115,11 @@ function toRow(
     lane,
     plannedEnd: span.plannedEnd,
     plannedLabel: span.plannedEnd
-      ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(span.plannedEnd, "month")}`
+      ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(
+          span.plannedEnd,
+          "month",
+          locale,
+        )}`
       : undefined,
     conflict: Boolean(conflictWith && conflictWith.length > 0),
     conflictWith,

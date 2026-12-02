@@ -307,4 +307,109 @@ describe("Goals view in a real vault", () => {
 
     await saveScreenshot("goals-status-changed.png");
   });
+
+  it("uses a custom goal folder and English status values", async () => {
+    try {
+      const savedFolder = await browser.executeObsidian(async ({ app }) => {
+        const plugins = (
+          app as unknown as {
+            plugins: {
+              plugins: Record<
+                string,
+                {
+                  updateSettings(
+                    patch: Record<string, unknown>,
+                  ): Promise<void>;
+                  loadData(): Promise<Record<string, unknown> | null>;
+                }
+              >;
+            };
+          }
+        ).plugins;
+
+        const plugin = plugins.plugins["obisidian-timeline"]!;
+        await plugin.updateSettings({
+          goalFolder: "Goals",
+          statusAliases: "wip=aktiv",
+        });
+        const data = await plugin.loadData();
+
+        if (!app.vault.getAbstractFileByPath("Goals")) {
+          await app.vault.createFolder("Goals");
+        }
+
+        await app.vault.create(
+          "Goals/Custom.md",
+          [
+            "---",
+            "tags:",
+            "  - goal",
+            "  - timeline",
+            "start-date: 2026-01-01",
+            "end-date: 2026-12-31",
+            "status: wip",
+            "type: range",
+            "showOnTimeline: true",
+            "---",
+            "",
+          ].join("\n"),
+        );
+
+        return data?.goalFolder;
+      });
+
+      assert.equal(savedFolder, "Goals");
+
+      await browser.waitUntil(
+        async () =>
+          browser.executeObsidian(async ({ app }) => {
+            const file = app.vault.getAbstractFileByPath("Goals/Custom.md");
+            return file
+              ? Boolean(
+                  app.metadataCache.getFileCache(file as never)?.frontmatter,
+                )
+              : false;
+          }),
+        { timeout: 10_000, timeoutMsg: "Custom goal metadata not resolved" },
+      );
+
+      await openFromCommandPalette();
+
+      const card = goalsView().$(
+        '.ote-span-card[data-id="Goals/Custom.md"]',
+      );
+      await expect(card).toExist();
+      const text = await card.getText();
+      assert.match(text, /Custom/);
+      assert.match(text, /^ACTIVE$/m);
+      assert.doesNotMatch(text, /WIP|Unknown|paused/i);
+    } finally {
+      await browser.executeObsidian(async ({ app }) => {
+        const plugins = (
+          app as unknown as {
+            plugins: {
+              plugins: Record<
+                string,
+                {
+                  updateSettings(
+                    patch: Record<string, unknown>,
+                  ): Promise<void>;
+                }
+              >;
+            };
+          }
+        ).plugins;
+
+        await plugins.plugins["obisidian-timeline"]!.updateSettings({
+          goalFolder: "Ziele",
+          statusAliases: "",
+        });
+
+        const file = app.vault.getAbstractFileByPath("Goals/Custom.md");
+        if (file) {
+          await app.vault.delete(file);
+        }
+      });
+    }
+  });
 });

@@ -215,7 +215,14 @@ var init_activity = __esm({
 });
 
 // src/adapters/goals.ts
+function normalizeStatus(value, aliases = DEFAULT_STATUS_ALIASES) {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return aliases[normalized] ?? "unknown";
+}
 function colorForStatus(status) {
+  if (status === "unknown") {
+    return "red";
+  }
   if (status === "aktiv") {
     return "blue";
   }
@@ -259,46 +266,49 @@ function parseGoalDate(value) {
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
-function parseGoalNote(note) {
+function parseGoalNote(note, schema = DEFAULT_GOAL_SCHEMA) {
   const frontmatter = note.frontmatter;
   const tags = splitTags(frontmatter.tags);
-  if (!tags.includes("goal") || !tags.includes("timeline")) {
+  if (!schema.tags.every((tag) => tags.includes(tag))) {
     return null;
   }
-  if (frontmatter.showOnTimeline !== true && frontmatter.showOnTimeline !== "true") {
+  const show = frontmatter[schema.showOnTimelineField];
+  if (show !== true && show !== "true") {
     return null;
   }
-  const start = parseGoalDate(frontmatter["start-date"]);
+  const start = parseGoalDate(frontmatter[schema.startField]);
   if (!start) {
     return null;
   }
-  const kind = frontmatter.type === "point" ? "point" : "range";
-  const rawEnd = parseGoalDate(frontmatter["end-date"]);
+  const kind = frontmatter[schema.typeField] === "point" ? "point" : "range";
+  const rawEnd = parseGoalDate(frontmatter[schema.endField]);
   const end = kind === "point" ? start : rawEnd ?? start;
   if (end.getTime() < start.getTime()) {
     return null;
   }
-  const status = parseStatus(frontmatter.status);
+  const rawStatus = typeof frontmatter[schema.statusField] === "string" ? String(frontmatter[schema.statusField]) : "";
+  const status = normalizeStatus(rawStatus, schema.statusAliases);
   return {
     path: note.path,
     title: note.basename,
     start,
     end,
     endExplicit: rawEnd !== null,
-    plannedEnd: parseGoalDate(frontmatter["plan-ende"]) ?? void 0,
+    plannedEnd: parseGoalDate(frontmatter[schema.plannedEndField]) ?? void 0,
     status,
+    rawStatus,
     color: colorForStatus(status),
     kind,
     tags,
     showOnTimeline: true,
-    categories: splitList(frontmatter.categories),
-    dependsOn: splitList(frontmatter.voraussetzungen),
+    categories: splitList(frontmatter[schema.categoriesField]),
+    dependsOn: splitList(frontmatter[schema.prerequisitesField]),
     precedes: splitList(frontmatter.precedes),
     follows: splitList(frontmatter.follows),
     lane: 0
   };
 }
-function isGoalPath(path, folder = "Ziele") {
+function isGoalPath(path, folder = DEFAULT_GOAL_CONFIG.folder) {
   const prefix = normalizePath(folder).replace(/^\/+|\/+$/g, "");
   if (!prefix) {
     return true;
@@ -306,32 +316,51 @@ function isGoalPath(path, folder = "Ziele") {
   const normalized = normalizePath(path).replace(/^\/+/, "");
   return normalized === prefix || normalized.startsWith(`${prefix}/`);
 }
-function loadGoalSpans(app, folder = "Ziele") {
+function loadGoalSpans(app, config = DEFAULT_GOAL_CONFIG, onIssue) {
   const spans = [];
   for (const file of app.vault.getMarkdownFiles()) {
-    if (!isGoalPath(file.path, folder)) {
+    if (!isGoalPath(file.path, config.folder)) {
       continue;
     }
     const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
     if (!frontmatter) {
       continue;
     }
-    const span = parseGoalNote({
-      path: file.path,
-      basename: file.basename,
-      frontmatter
-    });
-    if (span) {
-      spans.push(span);
+    const tags = splitTags(frontmatter.tags);
+    const show = frontmatter[config.schema.showOnTimelineField];
+    const isCandidate = config.schema.tags.every((tag) => tags.includes(tag)) && (show === true || show === "true");
+    if (!isCandidate) {
+      continue;
     }
+    if (!parseGoalDate(frontmatter[config.schema.startField])) {
+      onIssue?.({
+        path: file.path,
+        field: config.schema.startField,
+        reason: "missing or invalid start date"
+      });
+      continue;
+    }
+    const span = parseGoalNote(
+      {
+        path: file.path,
+        basename: file.basename,
+        frontmatter
+      },
+      config.schema
+    );
+    if (!span) {
+      onIssue?.({
+        path: file.path,
+        field: "frontmatter",
+        reason: "invalid goal"
+      });
+      continue;
+    }
+    spans.push(span);
   }
   return spans.sort(
     (left, right) => left.start.getTime() - right.start.getTime() || left.title.localeCompare(right.title)
   );
-}
-function parseStatus(value) {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return GOAL_STATUSES.find((status) => status === normalized) ?? "geplant";
 }
 function splitTags(value) {
   return toValues(value, /[,\s]+/).map(
@@ -375,7 +404,7 @@ function resolveGoalLink(link, spans) {
 function normalizePath(path) {
   return path.trim().replace(/\\/g, "/").toLowerCase();
 }
-var GOAL_STATUSES, GOAL_COLORS;
+var GOAL_STATUSES, GOAL_COLORS, DEFAULT_STATUS_ALIASES, DEFAULT_GOAL_SCHEMA, DEFAULT_GOAL_CONFIG;
 var init_goals = __esm({
   "src/adapters/goals.ts"() {
     "use strict";
@@ -390,8 +419,52 @@ var init_goals = __esm({
       "gray",
       "blue",
       "green",
-      "orange"
+      "orange",
+      "red"
     ];
+    DEFAULT_STATUS_ALIASES = {
+      geplant: "geplant",
+      planned: "geplant",
+      aktiv: "aktiv",
+      active: "aktiv",
+      erreicht: "erreicht",
+      achieved: "erreicht",
+      "gef\xE4hrdet": "gef\xE4hrdet",
+      "at-risk": "gef\xE4hrdet",
+      atrisk: "gef\xE4hrdet",
+      verworfen: "verworfen",
+      abandoned: "verworfen"
+    };
+    DEFAULT_GOAL_SCHEMA = {
+      tags: ["goal", "timeline"],
+      typeField: "type",
+      statusField: "status",
+      colorField: "color",
+      startField: "start-date",
+      endField: "end-date",
+      plannedEndField: "plan-ende",
+      showOnTimelineField: "showOnTimeline",
+      prerequisitesField: "voraussetzungen",
+      categoriesField: "categories",
+      statusAliases: DEFAULT_STATUS_ALIASES,
+      defaultStatusValue: "geplant",
+      defaultColor: "gray"
+    };
+    DEFAULT_GOAL_CONFIG = {
+      folder: "Ziele",
+      template: "Templates/Ziel Template.md",
+      schema: DEFAULT_GOAL_SCHEMA
+    };
+  }
+});
+
+// src/adapters/paths.ts
+function normalizeVaultPath(value) {
+  return value.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
+}
+var init_paths = __esm({
+  "src/adapters/paths.ts"() {
+    "use strict";
   }
 });
 
@@ -403,10 +476,9 @@ function markComposed(path) {
   RECENTLY_COMPOSED.add(path);
   setTimeout(() => RECENTLY_COMPOSED.delete(path), 2e3);
 }
-async function composeGoal(app, date, emit = async (event) => {
-  await appendActivityEvent(app, event);
-}) {
-  const folder = "Ziele";
+async function composeGoal(app, date, config, emit) {
+  const schema = config.schema;
+  const folder = normalizeVaultPath(config.folder);
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
   const dateText = formatDate(date);
@@ -414,8 +486,9 @@ async function composeGoal(app, date, emit = async (event) => {
   const path = `${folder}/${title}.md`;
   let body = "";
   try {
-    if (await adapter.exists("Templates/Ziel Template.md")) {
-      const raw = await adapter.read("Templates/Ziel Template.md");
+    const template = config.template ? normalizeVaultPath(config.template) : "";
+    if (template && await adapter.exists(template)) {
+      const raw = await adapter.read(template);
       body = stripFrontmatter(raw);
     }
   } catch {
@@ -424,18 +497,17 @@ async function composeGoal(app, date, emit = async (event) => {
   const frontmatter = [
     "---",
     "tags:",
-    "  - goal",
-    "  - timeline",
-    `start-date: ${dateText}`,
-    `end-date: ${dateText}`,
-    "color: gray",
-    "status: geplant",
-    "type: range",
-    "showOnTimeline: true",
-    "voraussetzungen: []",
-    "plan-ende:",
+    ...schema.tags.map((tag) => `  - ${tag}`),
+    `${schema.startField}: ${dateText}`,
+    `${schema.endField}: ${dateText}`,
+    `color: ${schema.defaultColor}`,
+    `${schema.statusField}: ${schema.defaultStatusValue}`,
+    `${schema.typeField}: range`,
+    `${schema.showOnTimelineField}: true`,
+    `${schema.prerequisitesField}: []`,
+    `${schema.plannedEndField}:`,
     "progress:",
-    "categories: []",
+    `${schema.categoriesField}: []`,
     "---",
     "",
     body.trim(),
@@ -452,23 +524,21 @@ async function composeGoal(app, date, emit = async (event) => {
       goalPath: path,
       action: "created",
       meta: {
-        "start-date": dateText,
-        "end-date": dateText,
-        status: "geplant"
+        [schema.startField]: dateText,
+        [schema.endField]: dateText,
+        [schema.statusField]: schema.defaultStatusValue
       }
     })
   );
   return path;
 }
-async function composeTask(app, date, emit = async (event) => {
-  await appendActivityEvent(app, event);
-}) {
-  const folder = "TaskNotes/Tasks";
+async function composeTask(app, date, folder, emit) {
+  const target = normalizeVaultPath(folder);
   const adapter = app.vault.adapter;
-  await ensureFolder(app, folder);
+  await ensureFolder(app, target);
   const dateText = formatDate(date);
   const title = `Task ${dateText}`;
-  const path = `${folder}/${title}.md`;
+  const path = `${target}/${title}.md`;
   const content = [
     "---",
     "tags:",
@@ -493,15 +563,13 @@ async function composeTask(app, date, emit = async (event) => {
   );
   return path;
 }
-async function composeNote(app, date, emit = async (event) => {
-  await appendActivityEvent(app, event);
-}) {
-  const folder = "Notes";
+async function composeNote(app, date, folder, emit) {
+  const target = normalizeVaultPath(folder);
   const adapter = app.vault.adapter;
-  await ensureFolder(app, folder);
+  await ensureFolder(app, target);
   const dateText = formatDate(date);
   const title = `Note ${dateText}`;
-  const path = `${folder}/${title}.md`;
+  const path = `${target}/${title}.md`;
   const content = [
     "---",
     "tags:",
@@ -550,6 +618,7 @@ var init_compose = __esm({
   "src/adapters/compose.ts"() {
     "use strict";
     init_activity();
+    init_paths();
     RECENTLY_COMPOSED = /* @__PURE__ */ new Set();
   }
 });
@@ -587,16 +656,23 @@ var init_strings = __esm({
       },
       statusLabels: {
         geplant: "Planned",
+        planned: "Planned",
         aktiv: "Active",
+        active: "Active",
         erreicht: "Achieved",
+        achieved: "Achieved",
         "gef\xE4hrdet": "At risk",
-        verworfen: "Abandoned"
+        "at-risk": "At risk",
+        verworfen: "Abandoned",
+        abandoned: "Abandoned",
+        unknown: "Unknown"
       },
       colors: {
         gray: "Gray",
         blue: "Blue",
         green: "Green",
-        orange: "Orange"
+        orange: "Orange",
+        red: "Red"
       },
       filters: {
         status: "Status",
@@ -652,7 +728,7 @@ function addZoom(date, zoom, amount = 1) {
   }
   return result;
 }
-function generateBuckets(from, to, zoom, limit = 500) {
+function generateBuckets(from, to, zoom, limit = 500, locale = DEFAULT_LOCALE) {
   if (limit <= 0 || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
     return [];
   }
@@ -664,7 +740,7 @@ function generateBuckets(from, to, zoom, limit = 500) {
     buckets.push({
       start: new Date(cursor.getTime()),
       end: new Date(next.getTime() - 1),
-      label: formatBucketLabel(cursor, zoom)
+      label: formatBucketLabel(cursor, zoom, locale)
     });
     cursor = next;
   }
@@ -1220,10 +1296,10 @@ var init_render = __esm({
 });
 
 // src/views/goals-render.ts
-function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
+function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick, locale = "en-US") {
   parent.empty();
   const { from, to } = goalWindow(spans, zoom);
-  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT);
+  const axis = generateBuckets(from, to, zoom, BUCKET_LIMIT, locale);
   const height = Math.max(MIN_HEIGHT, axis.length * PX_PER_BUCKET[zoom]);
   const timeline = createSpanTimeline(parent, {
     from,
@@ -1237,12 +1313,18 @@ function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
   const conflicts = goalConflicts(spans);
   timeline.setSpans(
     spans.map(
-      (span, index) => toRow(span, lanes[index] ?? 0, eventsByGoal?.get(span.path), conflicts.get(span.path))
+      (span, index) => toRow(
+        span,
+        lanes[index] ?? 0,
+        eventsByGoal?.get(span.path),
+        conflicts.get(span.path),
+        locale
+      )
     )
   );
 }
-function toRow(span, lane, events, conflictWith) {
-  const dates = span.kind === "point" ? formatBucketLabel(span.start, "month") : `${formatBucketLabel(span.start, "month")} - ${formatBucketLabel(span.end, "month")}`;
+function toRow(span, lane, events, conflictWith, locale = "en-US") {
+  const dates = span.kind === "point" ? formatBucketLabel(span.start, "month", locale) : `${formatBucketLabel(span.start, "month", locale)} - ${formatBucketLabel(span.end, "month", locale)}`;
   const deviation = span.status === "erreicht" && span.plannedEnd && span.endExplicit ? Math.round(
     (span.end.getTime() - span.plannedEnd.getTime()) / 864e5
   ) : void 0;
@@ -1252,7 +1334,7 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
   return {
     id: span.path,
     title: span.title,
-    eyebrow: goalStatusLabel(span.status),
+    eyebrow: span.status === "unknown" ? span.rawStatus || UI_TEXT.statusLabels.unknown : goalStatusLabel(span.status),
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
     meta,
@@ -1263,7 +1345,11 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
     color: COLOR_VALUES[span.color],
     lane,
     plannedEnd: span.plannedEnd,
-    plannedLabel: span.plannedEnd ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(span.plannedEnd, "month")}` : void 0,
+    plannedLabel: span.plannedEnd ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(
+      span.plannedEnd,
+      "month",
+      locale
+    )}` : void 0,
     conflict: Boolean(conflictWith && conflictWith.length > 0),
     conflictWith
   };
@@ -1315,7 +1401,8 @@ var init_goals_render = __esm({
       gray: "var(--text-muted)",
       blue: "var(--color-blue)",
       green: "var(--color-green)",
-      orange: "var(--color-orange)"
+      orange: "var(--color-orange)",
+      red: "var(--color-red)"
     };
   }
 });
@@ -1364,7 +1451,7 @@ function createGoalsControls(parent, initial, handlers) {
     UI_TEXT.filters.status,
     [
       { value: "all", label: UI_TEXT.filters.allStatuses },
-      ...GOAL_STATUSES.map((status) => ({
+      ...FILTER_STATUSES.map((status) => ({
         value: status,
         label: goalStatusLabel(status)
       }))
@@ -1444,6 +1531,7 @@ function categoryLabel(category) {
 function sameStrings(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
+var FILTER_STATUSES;
 var init_goals_controls = __esm({
   "src/views/goals-controls.ts"() {
     "use strict";
@@ -1451,6 +1539,7 @@ var init_goals_controls = __esm({
     init_strings();
     init_time_axis();
     init_controls();
+    FILTER_STATUSES = [...GOAL_STATUSES, "unknown"];
   }
 });
 
@@ -1501,6 +1590,7 @@ var init_goals_view = __esm({
       colorFilter = "all";
       categoryFilter = "all";
       categories = [];
+      reportedIssues = /* @__PURE__ */ new Set();
       getViewType() {
         return GOALS_VIEW.type;
       }
@@ -1515,6 +1605,7 @@ var init_goals_view = __esm({
         this.contentEl.addClass("ote-view", "ote-goals-view");
         const header = this.contentEl.createDiv({ cls: "ote-header" });
         header.createEl("h2", { text: GOALS_VIEW.displayText });
+        this.zoom = this.plugin.getGoalZoom();
         this.controls = createGoalsControls(
           this.contentEl,
           {
@@ -1551,7 +1642,7 @@ var init_goals_view = __esm({
         this.eventsEl = this.contentEl.createDiv({ cls: "ote-events-host" });
         this.registerEvent(
           this.app.metadataCache.on("changed", (file) => {
-            if (isGoalPath(file.path)) {
+            if (isGoalPath(file.path, this.plugin.getGoalConfig().folder)) {
               this.refresh();
             }
           })
@@ -1559,14 +1650,15 @@ var init_goals_view = __esm({
         this.registerEvent(this.app.metadataCache.on("resolved", () => this.refresh()));
         this.registerEvent(
           this.app.vault.on("delete", (file) => {
-            if (isGoalPath(file.path)) {
+            if (isGoalPath(file.path, this.plugin.getGoalConfig().folder)) {
               this.refresh();
             }
           })
         );
         this.registerEvent(
           this.app.vault.on("rename", (file, oldPath) => {
-            if (isGoalPath(file.path) || isGoalPath(oldPath)) {
+            const folder = this.plugin.getGoalConfig().folder;
+            if (isGoalPath(file.path, folder) || isGoalPath(oldPath, folder)) {
               this.refresh();
             }
           })
@@ -1580,8 +1672,16 @@ var init_goals_view = __esm({
         this.contentEl.empty();
       }
       async createGoal(date) {
-        await composeGoal(this.app, date);
+        await composeGoal(
+          this.app,
+          date,
+          this.plugin.getGoalConfig(),
+          (event) => this.plugin.recordActivity(event)
+        );
         await this.refresh();
+      }
+      setDefaultZoom(zoom) {
+        this.zoom = zoom;
       }
       async refresh() {
         if (!this.hostEl || !this.eventsEl) {
@@ -1589,17 +1689,35 @@ var init_goals_view = __esm({
         }
         this.hostEl.empty();
         this.eventsEl.empty();
-        const spans = loadGoalSpans(this.app);
+        const spans = loadGoalSpans(
+          this.app,
+          this.plugin.getGoalConfig(),
+          (issue) => {
+            const key = `${issue.path}:${issue.field}`;
+            if (this.reportedIssues.has(key)) {
+              return;
+            }
+            this.reportedIssues.add(key);
+            new import_obsidian.Notice(`Goal skipped: ${issue.path} (${issue.field})`);
+          }
+        );
         this.categories = collectCategories(spans);
         if (this.categoryFilter !== "all" && !this.categories.includes(this.categoryFilter)) {
           this.categoryFilter = "all";
         }
         const visible = this.filteredSpans(spans);
         const eventsByGoal = this.plugin.getShowEvents() ? await this.loadEventsByGoal(visible) : void 0;
-        renderGoals(this.hostEl, visible, this.zoom, eventsByGoal, (date) => {
-          const snapped = startOf(date, this.zoom);
-          void this.createGoal(snapped);
-        });
+        renderGoals(
+          this.hostEl,
+          visible,
+          this.zoom,
+          eventsByGoal,
+          (date) => {
+            const snapped = startOf(date, this.zoom);
+            void this.createGoal(snapped);
+          },
+          this.plugin.getLocale()
+        );
         this.controls?.update({
           zoom: this.zoom,
           status: this.statusFilter,
@@ -1631,7 +1749,10 @@ var init_goals_view = __esm({
         await this.refresh();
       }
       async loadEventsByGoal(spans) {
-        const events = await loadActivityEvents(this.app);
+        const events = await loadActivityEvents(
+          this.app,
+          this.plugin.getActivityLogPath()
+        );
         const goalPaths = new Set(spans.map((span) => span.path));
         const map = /* @__PURE__ */ new Map();
         for (const event of events) {
@@ -1648,7 +1769,10 @@ var init_goals_view = __esm({
         if (!this.eventsEl) {
           return;
         }
-        const allEvents = await loadActivityEvents(this.app);
+        const allEvents = await loadActivityEvents(
+          this.app,
+          this.plugin.getActivityLogPath()
+        );
         const goalPaths = new Set(spans.map((span) => span.path));
         const goalEvents = allEvents.filter((event) => event.goalPath && goalPaths.has(event.goalPath)).sort((left, right) => left.timestamp - right.timestamp);
         const timeline = createTimeline(this.eventsEl, {
@@ -1659,13 +1783,17 @@ var init_goals_view = __esm({
             rows: goalEvents.map(
               (event) => activityRow(
                 event,
-                formatDate2(new Date(event.timestamp), {
-                  day: "2-digit",
-                  month: "2-digit",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false
-                })
+                formatDate2(
+                  new Date(event.timestamp),
+                  {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false
+                  },
+                  this.plugin.getLocale()
+                )
               )
             )
           }
@@ -1680,7 +1808,7 @@ function createActivityHeader(parent, displayText) {
   const header = parent.createDiv({ cls: "ote-header" });
   header.createEl("h2", { text: displayText });
 }
-function activityGroups(events, now = /* @__PURE__ */ new Date()) {
+function activityGroups(events, now = /* @__PURE__ */ new Date(), locale = "en-US") {
   const ordered = [...events].sort(
     (left, right) => compareActivityEvents(right, left)
   );
@@ -1703,7 +1831,7 @@ function activityGroups(events, now = /* @__PURE__ */ new Date()) {
       const group = {
         day: {
           id: `day-${dayKey}`,
-          label: formatDayLabel(date),
+          label: formatDayLabel(date, locale),
           meta: dayKey === todayKey ? UI_TEXT.activity.today : `${dayCount} event${dayCount === 1 ? "" : "s"}`
         },
         rows: []
@@ -1711,7 +1839,7 @@ function activityGroups(events, now = /* @__PURE__ */ new Date()) {
       if (monthKey !== lastMonthKey) {
         group.month = {
           id: `month-${monthKey}`,
-          label: formatMonthLabel(date)
+          label: formatMonthLabel(date, locale)
         };
         lastMonthKey = monthKey;
       }
@@ -1722,11 +1850,15 @@ function activityGroups(events, now = /* @__PURE__ */ new Date()) {
     current?.rows.push(
       activityRow(
         event,
-        formatDate2(date, {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false
-        })
+        formatDate2(
+          date,
+          {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+          },
+          locale
+        )
       )
     );
   }
@@ -1773,7 +1905,7 @@ function heatmapCells(events, now = /* @__PURE__ */ new Date()) {
   }
   return cells;
 }
-function renderHeatmap(parent, events, now = /* @__PURE__ */ new Date()) {
+function renderHeatmap(parent, events, now = /* @__PURE__ */ new Date(), locale = "en-US") {
   parent.empty();
   parent.createDiv({
     cls: "ote-heatmap-title",
@@ -1787,11 +1919,15 @@ function renderHeatmap(parent, events, now = /* @__PURE__ */ new Date()) {
     if (cell.future) {
       element.addClass("is-future");
     }
-    const label = formatDate2(cell.date, {
-      weekday: "short",
-      day: "2-digit",
-      month: "short"
-    });
+    const label = formatDate2(
+      cell.date,
+      {
+        weekday: "short",
+        day: "2-digit",
+        month: "short"
+      },
+      locale
+    );
     element.setAttribute(
       "title",
       `${label} \xB7 ${cell.count} event${cell.count === 1 ? "" : "s"}`
@@ -1825,18 +1961,26 @@ function renderBars(parent, events) {
     fill.style.setProperty("--ote-bar-color", row.color);
   }
 }
-function formatMonthLabel(date) {
-  return formatDate2(date, {
-    month: "long",
-    year: "numeric"
-  });
+function formatMonthLabel(date, locale) {
+  return formatDate2(
+    date,
+    {
+      month: "long",
+      year: "numeric"
+    },
+    locale
+  );
 }
-function formatDayLabel(date) {
-  return formatDate2(date, {
-    weekday: "short",
-    day: "numeric",
-    month: "short"
-  });
+function formatDayLabel(date, locale) {
+  return formatDate2(
+    date,
+    {
+      weekday: "short",
+      day: "numeric",
+      month: "short"
+    },
+    locale
+  );
 }
 var ACTIVITY_TYPE_GROUPS, HEATMAP_WEEKS, BAR_TYPES;
 var init_activity_render = __esm({
@@ -1872,8 +2016,8 @@ __export(activity_view_exports, {
 function sameStrings2(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
-function create2(leaf) {
-  return new ActivityView(leaf);
+function create2(leaf, plugin) {
+  return new ActivityView(leaf, plugin);
 }
 var import_obsidian2, TYPE_CHIPS, ZOOM_WINDOW_MS, ActivityView;
 var init_activity_view = __esm({
@@ -1899,6 +2043,10 @@ var init_activity_view = __esm({
       year: 365 * 864e5
     };
     ActivityView = class extends import_obsidian2.ItemView {
+      constructor(leaf, plugin) {
+        super(leaf);
+        this.plugin = plugin;
+      }
       hostEl = null;
       timeline = null;
       chipsEl = null;
@@ -1913,9 +2061,6 @@ var init_activity_view = __esm({
       folderFilter = "";
       folderOptionsCache = [];
       zoom = ACTIVITY_VIEW.defaultZoom;
-      constructor(leaf) {
-        super(leaf);
-      }
       getViewType() {
         return ACTIVITY_VIEW.type;
       }
@@ -2003,7 +2148,10 @@ var init_activity_view = __esm({
         this.contentEl.empty();
       }
       async refresh() {
-        this.events = await loadActivityEvents(this.app);
+        this.events = await loadActivityEvents(
+          this.app,
+          this.plugin.getActivityLogPath()
+        );
         this.renderFolderOptions();
         this.syncChips();
         this.syncZoomControl();
@@ -2015,22 +2163,33 @@ var init_activity_view = __esm({
           this.folderFilter
         );
         const now = /* @__PURE__ */ new Date();
+        const locale = this.plugin.getLocale();
         if (this.timeline) {
-          this.timeline.setGroups(activityGroups(visible, now));
+          this.timeline.setGroups(activityGroups(visible, now, locale));
         }
         if (this.heatmapEl) {
-          renderHeatmap(this.heatmapEl, sidebarEvents, now);
+          renderHeatmap(this.heatmapEl, sidebarEvents, now, locale);
         }
         if (this.barsEl) {
           renderBars(this.barsEl, sidebarEvents);
         }
       }
       async createNote() {
-        await composeNote(this.app, /* @__PURE__ */ new Date());
+        await composeNote(
+          this.app,
+          /* @__PURE__ */ new Date(),
+          this.plugin.getSettings().noteFolder,
+          (event) => this.plugin.recordActivity(event)
+        );
         await this.refresh();
       }
       async createTask() {
-        await composeTask(this.app, /* @__PURE__ */ new Date());
+        await composeTask(
+          this.app,
+          /* @__PURE__ */ new Date(),
+          this.plugin.getSettings().taskFolder,
+          (event) => this.plugin.recordActivity(event)
+        );
         await this.refresh();
       }
       filteredEvents() {
@@ -2173,12 +2332,14 @@ init_compose();
 var GoalWatcher = class {
   app;
   emit;
+  config;
   snapshots = /* @__PURE__ */ new Map();
   ready = false;
   refs = [];
-  constructor(app, emit) {
+  constructor(app, emit, config = DEFAULT_GOAL_CONFIG) {
     this.app = app;
     this.emit = emit;
+    this.config = typeof config === "function" ? config : () => config;
   }
   start() {
     this.refs.push({
@@ -2191,7 +2352,7 @@ var GoalWatcher = class {
         if (!this.ready) {
           return;
         }
-        if (!isGoalPath(file.path)) {
+        if (!isGoalPath(file.path, this.config().folder)) {
           return;
         }
         void this.handleChange(file);
@@ -2200,7 +2361,7 @@ var GoalWatcher = class {
     this.refs.push({
       offref: (ref) => this.app.vault.offref(ref),
       ref: this.app.vault.on("delete", (file) => {
-        if (isGoalPath(file.path)) {
+        if (isGoalPath(file.path, this.config().folder)) {
           this.snapshots.delete(file.path);
         }
       })
@@ -2212,13 +2373,18 @@ var GoalWatcher = class {
     }
     this.refs = [];
   }
+  reload() {
+    this.snapshots.clear();
+    this.ready = false;
+    this.seed();
+  }
   seed() {
     if (this.ready) {
       return;
     }
     this.ready = true;
     for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!isGoalPath(file.path)) {
+      if (!isGoalPath(file.path, this.config().folder)) {
         continue;
       }
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -2234,13 +2400,22 @@ var GoalWatcher = class {
     }
     const current = { ...frontmatter };
     const previous = this.snapshots.get(file.path);
+    const schema = this.config().schema;
     this.snapshots.set(file.path, current);
     if (!previous) {
       if (wasRecentlyComposed(file.path)) {
         return;
       }
       const meta2 = {};
-      for (const key of ["status", "type", "color", "start-date", "end-date", "plan-ende", "showOnTimeline"]) {
+      for (const key of [
+        schema.statusField,
+        schema.typeField,
+        schema.colorField,
+        schema.startField,
+        schema.endField,
+        schema.plannedEndField,
+        schema.showOnTimelineField
+      ]) {
         const value = current[key];
         if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
           meta2[key] = value;
@@ -2261,39 +2436,50 @@ var GoalWatcher = class {
     const meta = {};
     let statusChanged = false;
     let datesChanged = false;
-    if (previous.status !== current.status) {
+    if (previous[schema.statusField] !== current[schema.statusField]) {
       statusChanged = true;
-      meta.status_before = String(previous.status ?? "");
-      meta.status_after = String(current.status ?? "");
+      meta.status_before = String(previous[schema.statusField] ?? "");
+      meta.status_after = String(current[schema.statusField] ?? "");
+      meta.status_before_normalized = normalizeStatus(
+        previous[schema.statusField],
+        schema.statusAliases
+      );
+      meta.status_after_normalized = normalizeStatus(
+        current[schema.statusField],
+        schema.statusAliases
+      );
     }
-    if (previous["start-date"] !== current["start-date"]) {
+    if (previous[schema.startField] !== current[schema.startField]) {
       datesChanged = true;
-      meta.start_date_before = String(previous["start-date"] ?? "");
-      meta.start_date_after = String(current["start-date"] ?? "");
+      meta.start_date_before = String(previous[schema.startField] ?? "");
+      meta.start_date_after = String(current[schema.startField] ?? "");
     }
-    if (previous["end-date"] !== current["end-date"]) {
+    if (previous[schema.endField] !== current[schema.endField]) {
       datesChanged = true;
-      meta.end_date_before = String(previous["end-date"] ?? "");
-      meta.end_date_after = String(current["end-date"] ?? "");
+      meta.end_date_before = String(previous[schema.endField] ?? "");
+      meta.end_date_after = String(current[schema.endField] ?? "");
     }
-    if (previous["plan-ende"] !== current["plan-ende"]) {
+    if (previous[schema.plannedEndField] !== current[schema.plannedEndField]) {
       datesChanged = true;
-      meta.plan_ende_before = String(previous["plan-ende"] ?? "");
-      meta.plan_ende_after = String(current["plan-ende"] ?? "");
+      meta.plan_ende_before = String(previous[schema.plannedEndField] ?? "");
+      meta.plan_ende_after = String(current[schema.plannedEndField] ?? "");
     }
     if (datesChanged && meta.plan_ende_before === void 0) {
-      meta.plan_ende_before = String(previous["plan-ende"] ?? "");
-      meta.plan_ende_after = String(current["plan-ende"] ?? "");
+      meta.plan_ende_before = String(previous[schema.plannedEndField] ?? "");
+      meta.plan_ende_after = String(current[schema.plannedEndField] ?? "");
     }
     if (!statusChanged && !datesChanged) {
       return;
     }
     if (statusChanged) {
-      const reached = current.status === "erreicht";
+      const reached = normalizeStatus(
+        current[schema.statusField],
+        schema.statusAliases
+      ) === "erreicht";
       const eventMeta = { ...meta };
-      if (reached && current["plan-ende"] && current["end-date"]) {
-        const planned = parseGoalDate(current["plan-ende"]);
-        const actual = parseGoalDate(current["end-date"]);
+      if (reached && current[schema.plannedEndField] && current[schema.endField]) {
+        const planned = parseGoalDate(current[schema.plannedEndField]);
+        const actual = parseGoalDate(current[schema.endField]);
         if (planned && actual) {
           eventMeta.deviation_days = Math.round(
             (actual.getTime() - planned.getTime()) / 864e5
@@ -2359,9 +2545,12 @@ async function openView(plugin, type) {
   await leaf.setViewState({ type, active: true });
   await plugin.app.workspace.revealLeaf(leaf);
 }
-async function refreshViews(plugin, type) {
+async function refreshViews(plugin, type, defaultZoom) {
   for (const leaf of plugin.app.workspace.getLeavesOfType(type)) {
     if (isTimelineView(leaf.view)) {
+      if (defaultZoom) {
+        leaf.view.setDefaultZoom?.(defaultZoom);
+      }
       await leaf.view.refresh();
     }
   }
@@ -2418,24 +2607,40 @@ function registerCommands(plugin) {
   });
 }
 async function createGoalAtToday(plugin) {
-  await composeGoal(plugin.app, /* @__PURE__ */ new Date());
+  await composeGoal(
+    plugin.app,
+    /* @__PURE__ */ new Date(),
+    plugin.getGoalConfig(),
+    (event) => plugin.recordActivity(event)
+  );
   await refreshViews(plugin, GOALS_VIEW.type);
 }
 async function createTaskAtToday(plugin) {
-  await composeTask(plugin.app, /* @__PURE__ */ new Date());
+  await composeTask(
+    plugin.app,
+    /* @__PURE__ */ new Date(),
+    plugin.getSettings().taskFolder,
+    (event) => plugin.recordActivity(event)
+  );
   await refreshViews(plugin, ACTIVITY_VIEW.type);
 }
 async function createNoteAtToday(plugin) {
-  await composeNote(plugin.app, /* @__PURE__ */ new Date());
+  await composeNote(
+    plugin.app,
+    /* @__PURE__ */ new Date(),
+    plugin.getSettings().noteFolder,
+    (event) => plugin.recordActivity(event)
+  );
   await refreshViews(plugin, ACTIVITY_VIEW.type);
 }
 async function logSampleActivity(plugin) {
+  const settings = plugin.getSettings();
   const samples = [
     {
       type: "note",
       origin: "core",
       title: "Created note: Goals",
-      path: "Goals/Example goal - Studies.md",
+      path: `${settings.goalFolder}/Example goal - Studies.md`,
       excerpt: "New goal note.",
       action: "created"
     },
@@ -2443,14 +2648,14 @@ async function logSampleActivity(plugin) {
       type: "task",
       origin: "tasks",
       title: "Task completed",
-      path: "TaskNotes/Tasks/Example task.md",
+      path: `${settings.taskFolder}/Example task.md`,
       action: "completed"
     },
     {
       type: "capture",
       origin: "clippings",
       title: "Captured article",
-      path: "Clippings/Example.md",
+      path: `${settings.noteFolder}/Example capture.md`,
       excerpt: "Saved for later.",
       action: "captured"
     },
@@ -2458,20 +2663,113 @@ async function logSampleActivity(plugin) {
       type: "canvas",
       origin: "core",
       title: "Updated canvas",
-      path: "Media/Map.canvas",
+      path: `${settings.noteFolder}/Example canvas.canvas`,
       action: "edited"
     }
   ];
   for (const sample of samples) {
-    await appendActivityEvent(plugin.app, sample);
+    await appendActivityEvent(
+      plugin.app,
+      sample,
+      plugin.getActivityLogPath()
+    );
   }
   await refreshViews(plugin, ACTIVITY_VIEW.type);
+}
+
+// src/plugin/config.ts
+init_goals();
+init_paths();
+init_time_axis();
+var DEFAULT_SETTINGS = {
+  showEvents: false,
+  goalFolder: DEFAULT_GOAL_CONFIG.folder,
+  goalTemplate: DEFAULT_GOAL_CONFIG.template,
+  taskFolder: "TaskNotes/Tasks",
+  noteFolder: "Notes",
+  defaultZoom: "year",
+  locale: "en-US",
+  statusAliases: ""
+};
+function goalConfigFromSettings(settings) {
+  return {
+    folder: normalizeVaultPath(settings.goalFolder) || DEFAULT_SETTINGS.goalFolder,
+    template: normalizeVaultPath(settings.goalTemplate) || DEFAULT_SETTINGS.goalTemplate,
+    schema: {
+      ...DEFAULT_GOAL_CONFIG.schema,
+      statusAliases: {
+        ...DEFAULT_STATUS_ALIASES,
+        ...parseStatusAliases(settings.statusAliases)
+      }
+    }
+  };
+}
+function localeFromSettings(settings) {
+  return normalizeLocale(settings.locale);
+}
+function parseStatusAliases(value) {
+  const aliases = {};
+  for (const entry of value.split(/[,\n]+/)) {
+    const [alias, target] = entry.split("=").map((part) => part.trim());
+    if (!alias || !target) {
+      continue;
+    }
+    const status = target.toLowerCase();
+    if (!GOAL_STATUSES.includes(status)) {
+      continue;
+    }
+    aliases[alias.toLowerCase()] = status;
+  }
+  return aliases;
+}
+function invalidStatusAliases(value) {
+  const invalid = [];
+  for (const entry of value.split(/[,\n]+/)) {
+    const trimmed = entry.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const [alias, target] = trimmed.split("=").map((part) => part.trim());
+    if (!alias || !target) {
+      invalid.push(trimmed);
+      continue;
+    }
+    if (!GOAL_STATUSES.includes(target.toLowerCase())) {
+      invalid.push(trimmed);
+    }
+  }
+  return invalid;
+}
+function normalizeSettings(data) {
+  const stored = data ?? {};
+  const zoom = typeof stored.defaultZoom === "string" && ZOOM_LEVELS.includes(stored.defaultZoom) ? stored.defaultZoom : DEFAULT_SETTINGS.defaultZoom;
+  return {
+    showEvents: stored.showEvents === true,
+    goalFolder: normalizeVaultPath(String(stored.goalFolder ?? "")) || DEFAULT_SETTINGS.goalFolder,
+    goalTemplate: normalizeVaultPath(String(stored.goalTemplate ?? "")) || DEFAULT_SETTINGS.goalTemplate,
+    taskFolder: normalizeVaultPath(String(stored.taskFolder ?? "")) || DEFAULT_SETTINGS.taskFolder,
+    noteFolder: normalizeVaultPath(String(stored.noteFolder ?? "")) || DEFAULT_SETTINGS.noteFolder,
+    defaultZoom: zoom,
+    locale: normalizeLocale(String(stored.locale ?? "")),
+    statusAliases: typeof stored.statusAliases === "string" ? stored.statusAliases : ""
+  };
+}
+function normalizeLocale(value) {
+  const candidate = value.trim();
+  if (!candidate) {
+    return DEFAULT_SETTINGS.locale;
+  }
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf([candidate]).length > 0 ? candidate : DEFAULT_SETTINGS.locale;
+  } catch {
+    return DEFAULT_SETTINGS.locale;
+  }
 }
 
 // src/plugin/settings.ts
 var import_obsidian3 = require("obsidian");
 init_strings();
-var DEFAULT_SETTINGS = { showEvents: false };
+init_time_axis();
 var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
   constructor(app, host) {
     super(app, host);
@@ -2479,14 +2777,141 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
   }
   display() {
     const { containerEl } = this;
+    const settings = this.host.getSettings();
     containerEl.empty();
+    new import_obsidian3.Setting(containerEl).setName("Folders").setHeading();
+    this.folderSetting(
+      containerEl,
+      "Goal folder",
+      "Notes in this folder become goals.",
+      "goalFolder"
+    );
+    this.folderSetting(
+      containerEl,
+      "Goal template",
+      "Template note used for new goals.",
+      "goalTemplate"
+    );
+    this.folderSetting(
+      containerEl,
+      "Task folder",
+      "Folder for composed tasks.",
+      "taskFolder"
+    );
+    this.folderSetting(
+      containerEl,
+      "Note folder",
+      "Folder for composed notes.",
+      "noteFolder"
+    );
+    new import_obsidian3.Setting(containerEl).setName("Display").setHeading();
+    new import_obsidian3.Setting(containerEl).setName("Goals zoom").setDesc("Default zoom for the Goals view.").addDropdown((dropdown) => {
+      for (const zoom of ZOOM_LEVELS) {
+        dropdown.addOption(zoom, zoomLabel(zoom));
+      }
+      dropdown.setValue(settings.defaultZoom).onChange(async (value) => {
+        await this.host.updateSettings({ defaultZoom: value });
+      });
+    });
     new import_obsidian3.Setting(containerEl).setName(UI_TEXT.settings.eventLane).setDesc(UI_TEXT.settings.eventLaneDesc).addToggle(
-      (toggle) => toggle.setValue(this.host.getShowEvents()).onChange(async (value) => {
-        await this.host.setShowEvents(value);
+      (toggle) => toggle.setValue(settings.showEvents).onChange(async (value) => {
+        await this.host.updateSettings({ showEvents: value });
       })
     );
+    new import_obsidian3.Setting(containerEl).setName("Schema").setHeading();
+    new import_obsidian3.Setting(containerEl).setName("Date locale").setDesc("Locale for month and day labels, for example en-US or de-DE.").addText((text) => {
+      text.setValue(settings.locale);
+      const persist = () => {
+        const value = text.getValue().trim();
+        const locale = normalizeLocale(value);
+        void this.host.updateSettings({ locale });
+        return locale;
+      };
+      text.inputEl.addEventListener(
+        "input",
+        debounce(() => {
+          const value = text.getValue().trim();
+          if (!value || normalizeLocale(value) === value) {
+            persist();
+          }
+        })
+      );
+      text.inputEl.addEventListener("blur", () => {
+        const value = text.getValue().trim();
+        const locale = persist();
+        if (value && locale !== value) {
+          new import_obsidian3.Notice(`Unknown locale: ${value}`);
+        }
+        text.setValue(locale);
+      });
+    });
+    new import_obsidian3.Setting(containerEl).setName("Status aliases").setDesc(
+      "Map custom status values to geplant, aktiv, erreicht, gef\xE4hrdet, or verworfen. One alias per line or comma separated, for example active=aktiv."
+    ).addTextArea((area) => {
+      area.setPlaceholder("active=aktiv, achieved=erreicht").setValue(settings.statusAliases);
+      const persist = () => {
+        void this.host.updateSettings({ statusAliases: area.getValue() });
+      };
+      area.inputEl.addEventListener("input", debounce(persist));
+      area.inputEl.addEventListener("blur", () => {
+        const invalid = invalidStatusAliases(area.getValue());
+        if (invalid.length > 0) {
+          new import_obsidian3.Notice(`Ignored status aliases: ${invalid.join(", ")}`);
+        }
+        persist();
+      });
+    });
+  }
+  folderSetting(containerEl, name, desc, key, checkExists = true) {
+    const setting = new import_obsidian3.Setting(containerEl).setName(name).setDesc(desc);
+    setting.addText((text) => {
+      text.setValue(this.host.getSettings()[key]);
+      const persist = () => {
+        const value = (0, import_obsidian3.normalizePath)(text.getValue().trim());
+        if (!value) {
+          return "";
+        }
+        void this.host.updateSettings(
+          { [key]: value },
+          { reloadWatcher: false }
+        );
+        return value;
+      };
+      const validate = () => {
+        const value = persist();
+        if (!value) {
+          new import_obsidian3.Notice(`${name} cannot be empty`);
+          text.setValue(this.host.getSettings()[key]);
+          return "";
+        }
+        if (checkExists && !this.app.vault.getAbstractFileByPath(value)) {
+          new import_obsidian3.Notice(`Path not found: ${value}`);
+        }
+        return value;
+      };
+      text.inputEl.addEventListener(
+        "input",
+        debounce(() => {
+          if (text.getValue().trim()) {
+            persist();
+          }
+        })
+      );
+      text.inputEl.addEventListener("blur", () => {
+        text.setValue(validate());
+      });
+    });
   }
 };
+function debounce(action, delay = 300) {
+  let timer;
+  return () => {
+    if (timer !== void 0) {
+      window.clearTimeout(timer);
+    }
+    timer = window.setTimeout(action, delay);
+  };
+}
 
 // src/main.ts
 init_definitions();
@@ -2497,24 +2922,57 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
     await this.loadSettings();
     await registerViews(this);
     registerCommands(this);
-    this.goalWatcher = new GoalWatcher(this.app, async (event) => {
-      await appendActivityEvent(this.app, event);
-      await refreshViews(this, ACTIVITY_VIEW.type);
-    });
+    this.goalWatcher = this.createWatcher();
     this.goalWatcher.start();
     this.addSettingTab(new TimelineSettingTab(this.app, this));
+  }
+  getSettings() {
+    return this.settings;
   }
   getShowEvents() {
     return this.settings.showEvents;
   }
-  async setShowEvents(value) {
-    this.settings.showEvents = value;
+  getGoalZoom() {
+    return this.settings.defaultZoom;
+  }
+  getLocale() {
+    return localeFromSettings(this.settings);
+  }
+  getGoalConfig() {
+    return goalConfigFromSettings(this.settings);
+  }
+  getActivityLogPath() {
+    return activityLogPath(this.app, this.manifest.id);
+  }
+  async recordActivity(input) {
+    await appendActivityEvent(this.app, input, this.getActivityLogPath());
+  }
+  async updateSettings(patch, options = {}) {
+    this.settings = normalizeSettings({ ...this.settings, ...patch });
     await this.saveData(this.settings);
-    await refreshViews(this, GOALS_VIEW.type);
+    if ("goalFolder" in patch && options.reloadWatcher !== false) {
+      this.goalWatcher?.reload();
+    }
+    const zoom = "defaultZoom" in patch ? this.settings.defaultZoom : void 0;
+    for (const definition of VIEW_DEFINITIONS) {
+      await refreshViews(this, definition.type, zoom);
+    }
+  }
+  async setShowEvents(value) {
+    await this.updateSettings({ showEvents: value });
+  }
+  createWatcher() {
+    return new GoalWatcher(
+      this.app,
+      async (event) => {
+        await this.recordActivity(event);
+        await refreshViews(this, ACTIVITY_VIEW.type);
+      },
+      () => this.getGoalConfig()
+    );
   }
   async loadSettings() {
-    const data = await this.loadData();
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
+    this.settings = normalizeSettings(await this.loadData());
   }
   onunload() {
     this.goalWatcher?.stop();

@@ -45,6 +45,7 @@ export function generateBuckets(
   to: Date,
   zoom: Zoom,
   limit = 500,
+  locale = DEFAULT_LOCALE,
 ): TimeBucket[] {
   if (limit <= 0 || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
     return [];
@@ -59,7 +60,7 @@ export function generateBuckets(
     buckets.push({
       start: new Date(cursor.getTime()),
       end: new Date(next.getTime() - 1),
-      label: formatBucketLabel(cursor, zoom),
+      label: formatBucketLabel(cursor, zoom, locale),
     });
     cursor = next;
   }

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_GOAL_SCHEMA,
+  DEFAULT_STATUS_ALIASES,
   colorForStatus,
   goalConflicts,
   isGoalPath,
@@ -25,6 +27,41 @@ const note = (frontmatter) => ({
   path: "Ziele/Studium.md",
   basename: "Studium",
   frontmatter,
+});
+
+test("English status aliases map to the default vocabulary", () => {
+  const span = parseGoalNote(note({ ...baseFrontmatter, status: "active" }));
+
+  assert.ok(span);
+  assert.equal(span.status, "aktiv");
+  assert.equal(span.color, "blue");
+  assert.equal(span.rawStatus, "active");
+});
+
+test("unknown statuses stay unknown instead of becoming planned", () => {
+  const span = parseGoalNote(note({ ...baseFrontmatter, status: "paused" }));
+
+  assert.ok(span);
+  assert.equal(span.status, "unknown");
+  assert.equal(span.color, "red");
+  assert.equal(span.rawStatus, "paused");
+});
+
+test("a custom schema changes tags and status aliases", () => {
+  const span = parseGoalNote(
+    note({ ...baseFrontmatter, tags: ["objective"], status: "paused" }),
+    {
+      ...DEFAULT_GOAL_SCHEMA,
+      tags: ["objective"],
+      statusAliases: {
+        ...DEFAULT_STATUS_ALIASES,
+        paused: "geplant",
+      },
+    },
+  );
+
+  assert.ok(span);
+  assert.equal(span.status, "geplant");
 });
 
 test("parses a valid range goal", () => {
@@ -122,6 +159,7 @@ test("maps every status to the contract color", () => {
   assert.equal(colorForStatus("erreicht"), "green");
   assert.equal(colorForStatus("gefährdet"), "orange");
   assert.equal(colorForStatus("verworfen"), "gray");
+  assert.equal(colorForStatus("unknown"), "red");
 });
 
 test("accepts a string tag list and ignores the hash prefix", () => {

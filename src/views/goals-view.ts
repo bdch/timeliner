@@ -1,4 +1,4 @@
-import { ItemView, WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import {
   isGoalPath,
   loadGoalSpans,
@@ -27,6 +27,7 @@ export class GoalsView extends ItemView {
   private colorFilter: GoalColor | "all" = "all";
   private categoryFilter = "all";
   private categories: string[] = [];
+  private reportedIssues = new Set<string>();
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TimelinePlugin) {
     super(leaf);
@@ -50,6 +51,8 @@ export class GoalsView extends ItemView {
 
     const header = this.contentEl.createDiv({ cls: "ote-header" });
     header.createEl("h2", { text: GOALS_VIEW.displayText });
+
+    this.zoom = this.plugin.getGoalZoom();
 
     this.controls = createGoalsControls(
       this.contentEl,
@@ -89,7 +92,7 @@ export class GoalsView extends ItemView {
 
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
-        if (isGoalPath(file.path)) {
+        if (isGoalPath(file.path, this.plugin.getGoalConfig().folder)) {
           this.refresh();
         }
       }),
@@ -99,7 +102,7 @@ export class GoalsView extends ItemView {
 
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
-        if (isGoalPath(file.path)) {
+        if (isGoalPath(file.path, this.plugin.getGoalConfig().folder)) {
           this.refresh();
         }
       }),
@@ -107,7 +110,9 @@ export class GoalsView extends ItemView {
 
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
-        if (isGoalPath(file.path) || isGoalPath(oldPath)) {
+        const folder = this.plugin.getGoalConfig().folder;
+
+        if (isGoalPath(file.path, folder) || isGoalPath(oldPath, folder)) {
           this.refresh();
         }
       }),
@@ -124,8 +129,17 @@ export class GoalsView extends ItemView {
   }
 
   private async createGoal(date: Date): Promise<void> {
-    await composeGoal(this.app, date);
+    await composeGoal(
+      this.app,
+      date,
+      this.plugin.getGoalConfig(),
+      (event) => this.plugin.recordActivity(event),
+    );
     await this.refresh();
+  }
+
+  setDefaultZoom(zoom: Zoom): void {
+    this.zoom = zoom;
   }
 
   async refresh(): Promise<void> {
@@ -136,7 +150,20 @@ export class GoalsView extends ItemView {
     this.hostEl.empty();
     this.eventsEl.empty();
 
-    const spans = loadGoalSpans(this.app);
+    const spans = loadGoalSpans(
+      this.app,
+      this.plugin.getGoalConfig(),
+      (issue) => {
+        const key = `${issue.path}:${issue.field}`;
+
+        if (this.reportedIssues.has(key)) {
+          return;
+        }
+
+        this.reportedIssues.add(key);
+        new Notice(`Goal skipped: ${issue.path} (${issue.field})`);
+      },
+    );
     this.categories = collectCategories(spans);
 
     if (
@@ -151,10 +178,17 @@ export class GoalsView extends ItemView {
       ? await this.loadEventsByGoal(visible)
       : undefined;
 
-    renderGoals(this.hostEl, visible, this.zoom, eventsByGoal, (date) => {
-      const snapped = startOf(date, this.zoom);
-      void this.createGoal(snapped);
-    });
+    renderGoals(
+      this.hostEl,
+      visible,
+      this.zoom,
+      eventsByGoal,
+      (date) => {
+        const snapped = startOf(date, this.zoom);
+        void this.createGoal(snapped);
+      },
+      this.plugin.getLocale(),
+    );
 
     this.controls?.update({
       zoom: this.zoom,
@@ -193,7 +227,10 @@ export class GoalsView extends ItemView {
   private async loadEventsByGoal(
     spans: readonly TimelineSpan[],
   ): Promise<Map<string, ActivityEvent[]>> {
-    const events = await loadActivityEvents(this.app);
+    const events = await loadActivityEvents(
+      this.app,
+      this.plugin.getActivityLogPath(),
+    );
     const goalPaths = new Set(spans.map((span) => span.path));
     const map = new Map<string, ActivityEvent[]>();
 
@@ -215,7 +252,10 @@ export class GoalsView extends ItemView {
       return;
     }
 
-    const allEvents = await loadActivityEvents(this.app);
+    const allEvents = await loadActivityEvents(
+      this.app,
+      this.plugin.getActivityLogPath(),
+    );
     const goalPaths = new Set(spans.map((span) => span.path));
     const goalEvents = allEvents
       .filter((event) => event.goalPath && goalPaths.has(event.goalPath))
@@ -230,13 +270,17 @@ export class GoalsView extends ItemView {
         rows: goalEvents.map((event) =>
           activityRow(
             event,
-            formatDate(new Date(event.timestamp), {
-              day: "2-digit",
-              month: "2-digit",
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }),
+            formatDate(
+              new Date(event.timestamp),
+              {
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              },
+              this.plugin.getLocale(),
+            ),
           ),
         ),
       },

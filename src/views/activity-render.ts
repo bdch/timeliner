@@ -41,6 +41,7 @@ export function createActivityHeader(
 export function activityGroups(
   events: readonly ActivityEvent[],
   now = new Date(),
+  locale = "en-US",
 ): TimelineGroup[] {
   const ordered = [...events].sort((left, right) =>
     compareActivityEvents(right, left),
@@ -73,7 +74,7 @@ export function activityGroups(
       const group: (typeof groups)[number] = {
         day: {
           id: `day-${dayKey}`,
-          label: formatDayLabel(date),
+          label: formatDayLabel(date, locale),
           meta:
             dayKey === todayKey
               ? UI_TEXT.activity.today
@@ -85,7 +86,7 @@ export function activityGroups(
       if (monthKey !== lastMonthKey) {
         group.month = {
           id: `month-${monthKey}`,
-          label: formatMonthLabel(date),
+          label: formatMonthLabel(date, locale),
         };
         lastMonthKey = monthKey;
       }
@@ -98,11 +99,15 @@ export function activityGroups(
     current?.rows.push(
       activityRow(
         event,
-        formatDate(date, {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
+        formatDate(
+          date,
+          {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          },
+          locale,
+        ),
       ),
     );
   }
@@ -181,6 +186,7 @@ export function renderHeatmap(
   parent: HTMLElement,
   events: readonly ActivityEvent[],
   now = new Date(),
+  locale = "en-US",
 ): void {
   parent.empty();
   parent.createDiv({
@@ -199,11 +205,15 @@ export function renderHeatmap(
       element.addClass("is-future");
     }
 
-    const label = formatDate(cell.date, {
-      weekday: "short",
-      day: "2-digit",
-      month: "short",
-    });
+    const label = formatDate(
+      cell.date,
+      {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+      },
+      locale,
+    );
     element.setAttribute(
       "title",
       `${label} \u00b7 ${cell.count} event${cell.count === 1 ? "" : "s"}`,
@@ -259,18 +269,26 @@ export function renderBars(
   }
 }
 
-function formatMonthLabel(date: Date): string {
-  return formatDate(date, {
-    month: "long",
-    year: "numeric",
-  });
+function formatMonthLabel(date: Date, locale: string): string {
+  return formatDate(
+    date,
+    {
+      month: "long",
+      year: "numeric",
+    },
+    locale,
+  );
 }
 
-function formatDayLabel(date: Date): string {
-  return formatDate(date, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
+function formatDayLabel(date: Date, locale: string): string {
+  return formatDate(
+    date,
+    {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    },
+    locale,
+  );
 }
 

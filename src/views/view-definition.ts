@@ -22,6 +22,7 @@ export interface ViewDefinition {
 
 export interface TimelineView extends ItemView {
   refresh(): Promise<void>;
+  setDefaultZoom?(zoom: Zoom): void;
 }
 
 export function isTimelineView(view: unknown): view is TimelineView {

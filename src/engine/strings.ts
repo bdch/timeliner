@@ -23,16 +23,23 @@ export const UI_TEXT = {
   },
   statusLabels: {
     geplant: "Planned",
+    planned: "Planned",
     aktiv: "Active",
+    active: "Active",
     erreicht: "Achieved",
+    achieved: "Achieved",
     "gefährdet": "At risk",
+    "at-risk": "At risk",
     verworfen: "Abandoned",
+    abandoned: "Abandoned",
+    unknown: "Unknown",
   } as Record<string, string>,
   colors: {
     gray: "Gray",
     blue: "Blue",
     green: "Green",
     orange: "Orange",
+    red: "Red",
   } as Record<string, string>,
   filters: {
     status: "Status",

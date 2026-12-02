@@ -1,5 +1,11 @@
 import type { App } from "obsidian";
-import { appendActivityEvent, createActivityEvent } from "./activity.ts";
+import { createActivityEvent } from "./activity.ts";
+import { DEFAULT_GOAL_CONFIG, type GoalConfig } from "./goals.ts";
+import { normalizeVaultPath } from "./paths.ts";
+
+export type ComposeEmitter = (
+  event: ReturnType<typeof createActivityEvent>,
+) => Promise<void>;
 
 const RECENTLY_COMPOSED = new Set<string>();
 
@@ -15,11 +21,11 @@ export function markComposed(path: string): void {
 export async function composeGoal(
   app: App,
   date: Date,
-  emit: (event: ReturnType<typeof createActivityEvent>) => Promise<void> = async (event) => {
-    await appendActivityEvent(app, event);
-  },
+  config: GoalConfig,
+  emit: ComposeEmitter,
 ): Promise<string> {
-  const folder = "Ziele";
+  const schema = config.schema;
+  const folder = normalizeVaultPath(config.folder);
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
 
@@ -30,8 +36,12 @@ export async function composeGoal(
   let body = "";
 
   try {
-    if (await adapter.exists("Templates/Ziel Template.md")) {
-      const raw = await adapter.read("Templates/Ziel Template.md");
+    const template = config.template
+      ? normalizeVaultPath(config.template)
+      : "";
+
+    if (template && (await adapter.exists(template))) {
+      const raw = await adapter.read(template);
       body = stripFrontmatter(raw);
     }
   } catch {
@@ -41,18 +51,17 @@ export async function composeGoal(
   const frontmatter = [
     "---",
     "tags:",
-    "  - goal",
-    "  - timeline",
-    `start-date: ${dateText}`,
-    `end-date: ${dateText}`,
-    "color: gray",
-    "status: geplant",
-    "type: range",
-    "showOnTimeline: true",
-    "voraussetzungen: []",
-    "plan-ende:",
+    ...schema.tags.map((tag) => `  - ${tag}`),
+    `${schema.startField}: ${dateText}`,
+    `${schema.endField}: ${dateText}`,
+    `color: ${schema.defaultColor}`,
+    `${schema.statusField}: ${schema.defaultStatusValue}`,
+    `${schema.typeField}: range`,
+    `${schema.showOnTimelineField}: true`,
+    `${schema.prerequisitesField}: []`,
+    `${schema.plannedEndField}:`,
     "progress:",
-    "categories: []",
+    `${schema.categoriesField}: []`,
     "---",
     "",
     body.trim(),
@@ -71,9 +80,9 @@ export async function composeGoal(
       goalPath: path,
       action: "created",
       meta: {
-        "start-date": dateText,
-        "end-date": dateText,
-        status: "geplant",
+        [schema.startField]: dateText,
+        [schema.endField]: dateText,
+        [schema.statusField]: schema.defaultStatusValue,
       },
     }),
   );
@@ -84,17 +93,16 @@ export async function composeGoal(
 export async function composeTask(
   app: App,
   date: Date,
-  emit: (event: ReturnType<typeof createActivityEvent>) => Promise<void> = async (event) => {
-    await appendActivityEvent(app, event);
-  },
+  folder: string,
+  emit: ComposeEmitter,
 ): Promise<string> {
-  const folder = "TaskNotes/Tasks";
+  const target = normalizeVaultPath(folder);
   const adapter = app.vault.adapter;
-  await ensureFolder(app, folder);
+  await ensureFolder(app, target);
 
   const dateText = formatDate(date);
   const title = `Task ${dateText}`;
-  const path = `${folder}/${title}.md`;
+  const path = `${target}/${title}.md`;
 
   const content = [
     "---",
@@ -127,17 +135,16 @@ export async function composeTask(
 export async function composeNote(
   app: App,
   date: Date,
-  emit: (event: ReturnType<typeof createActivityEvent>) => Promise<void> = async (event) => {
-    await appendActivityEvent(app, event);
-  },
+  folder: string,
+  emit: ComposeEmitter,
 ): Promise<string> {
-  const folder = "Notes";
+  const target = normalizeVaultPath(folder);
   const adapter = app.vault.adapter;
-  await ensureFolder(app, folder);
+  await ensureFolder(app, target);
 
   const dateText = formatDate(date);
   const title = `Note ${dateText}`;
-  const path = `${folder}/${title}.md`;
+  const path = `${target}/${title}.md`;
 
   const content = [
     "---",

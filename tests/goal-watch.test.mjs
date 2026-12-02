@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GoalWatcher } from "../src/adapters/goal-watch.ts";
+import {
+  DEFAULT_GOAL_CONFIG,
+  DEFAULT_STATUS_ALIASES,
+} from "../src/adapters/goals.ts";
 
 function makeApp() {
   const files = new Map();
@@ -163,6 +167,51 @@ test("emits goal-status-changed when status moves", async () => {
   assert.equal(emitted[0].action, "reached");
   assert.equal(emitted[0].meta.status_before, "aktiv");
   assert.equal(emitted[0].meta.status_after, "erreicht");
+
+  watcher.stop();
+});
+
+test("keeps raw alias values and stores the normalized status", async () => {
+  const { app, files, triggerResolved, triggerChanged } = makeApp();
+  const emitted = [];
+  const watcher = new GoalWatcher(
+    app,
+    async (event) => {
+      emitted.push(event);
+    },
+    {
+      ...DEFAULT_GOAL_CONFIG,
+      schema: {
+        ...DEFAULT_GOAL_CONFIG.schema,
+        statusAliases: { ...DEFAULT_STATUS_ALIASES, wip: "aktiv" },
+      },
+    },
+  );
+
+  files.set("Ziele/Studium.md", {
+    tags: ["goal", "timeline"],
+    "start-date": "2024-10-01",
+    "end-date": "2028-03-31",
+    status: "wip",
+    showOnTimeline: true,
+  });
+
+  watcher.start();
+  triggerResolved();
+
+  files.set("Ziele/Studium.md", {
+    ...files.get("Ziele/Studium.md"),
+    status: "active",
+  });
+
+  triggerChanged("Ziele/Studium.md");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].meta.status_before, "wip");
+  assert.equal(emitted[0].meta.status_after, "active");
+  assert.equal(emitted[0].meta.status_before_normalized, "aktiv");
+  assert.equal(emitted[0].meta.status_after_normalized, "aktiv");
 
   watcher.stop();
 });

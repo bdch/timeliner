@@ -61,27 +61,43 @@ export function registerCommands(plugin: TimelinePlugin): void {
 }
 
 async function createGoalAtToday(plugin: TimelinePlugin): Promise<void> {
-  await composeGoal(plugin.app, new Date());
+  await composeGoal(
+    plugin.app,
+    new Date(),
+    plugin.getGoalConfig(),
+    (event) => plugin.recordActivity(event),
+  );
   await refreshViews(plugin, GOALS_VIEW.type);
 }
 
 async function createTaskAtToday(plugin: TimelinePlugin): Promise<void> {
-  await composeTask(plugin.app, new Date());
+  await composeTask(
+    plugin.app,
+    new Date(),
+    plugin.getSettings().taskFolder,
+    (event) => plugin.recordActivity(event),
+  );
   await refreshViews(plugin, ACTIVITY_VIEW.type);
 }
 
 async function createNoteAtToday(plugin: TimelinePlugin): Promise<void> {
-  await composeNote(plugin.app, new Date());
+  await composeNote(
+    plugin.app,
+    new Date(),
+    plugin.getSettings().noteFolder,
+    (event) => plugin.recordActivity(event),
+  );
   await refreshViews(plugin, ACTIVITY_VIEW.type);
 }
 
 async function logSampleActivity(plugin: TimelinePlugin): Promise<void> {
+  const settings = plugin.getSettings();
   const samples = [
     {
       type: "note" as const,
       origin: "core",
       title: "Created note: Goals",
-      path: "Goals/Example goal - Studies.md",
+      path: `${settings.goalFolder}/Example goal - Studies.md`,
       excerpt: "New goal note.",
       action: "created" as const,
     },
@@ -89,14 +105,14 @@ async function logSampleActivity(plugin: TimelinePlugin): Promise<void> {
       type: "task" as const,
       origin: "tasks",
       title: "Task completed",
-      path: "TaskNotes/Tasks/Example task.md",
+      path: `${settings.taskFolder}/Example task.md`,
       action: "completed" as const,
     },
     {
       type: "capture" as const,
       origin: "clippings",
       title: "Captured article",
-      path: "Clippings/Example.md",
+      path: `${settings.noteFolder}/Example capture.md`,
       excerpt: "Saved for later.",
       action: "captured" as const,
     },
@@ -104,13 +120,17 @@ async function logSampleActivity(plugin: TimelinePlugin): Promise<void> {
       type: "canvas" as const,
       origin: "core",
       title: "Updated canvas",
-      path: "Media/Map.canvas",
+      path: `${settings.noteFolder}/Example canvas.canvas`,
       action: "edited" as const,
     },
   ];
 
   for (const sample of samples) {
-    await appendActivityEvent(plugin.app, sample);
+    await appendActivityEvent(
+      plugin.app,
+      sample,
+      plugin.getActivityLogPath(),
+    );
   }
 
   await refreshViews(plugin, ACTIVITY_VIEW.type);

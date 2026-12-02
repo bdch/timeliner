@@ -22,6 +22,7 @@ import {
   type ActivityChipId,
 } from "./activity-render";
 import { createChoiceButton, setChoiceState } from "./controls";
+import type TimelinePlugin from "../main";
 
 const TYPE_CHIPS: readonly { label: string; value: ActivityChipId }[] = [
   { label: "All", value: "all" },
@@ -53,7 +54,10 @@ export class ActivityView extends ItemView {
   private folderOptionsCache: string[] = [];
   private zoom: Zoom = ACTIVITY_VIEW.defaultZoom;
 
-  constructor(leaf: WorkspaceLeaf) {
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly plugin: TimelinePlugin,
+  ) {
     super(leaf);
   }
 
@@ -160,7 +164,10 @@ export class ActivityView extends ItemView {
   }
 
   async refresh(): Promise<void> {
-    this.events = await loadActivityEvents(this.app);
+    this.events = await loadActivityEvents(
+      this.app,
+      this.plugin.getActivityLogPath(),
+    );
     this.renderFolderOptions();
     this.syncChips();
     this.syncZoomControl();
@@ -173,13 +180,14 @@ export class ActivityView extends ItemView {
       this.folderFilter,
     );
     const now = new Date();
+    const locale = this.plugin.getLocale();
 
     if (this.timeline) {
-      this.timeline.setGroups(activityGroups(visible, now));
+      this.timeline.setGroups(activityGroups(visible, now, locale));
     }
 
     if (this.heatmapEl) {
-      renderHeatmap(this.heatmapEl, sidebarEvents, now);
+      renderHeatmap(this.heatmapEl, sidebarEvents, now, locale);
     }
 
     if (this.barsEl) {
@@ -188,12 +196,22 @@ export class ActivityView extends ItemView {
   }
 
   private async createNote(): Promise<void> {
-    await composeNote(this.app, new Date());
+    await composeNote(
+      this.app,
+      new Date(),
+      this.plugin.getSettings().noteFolder,
+      (event) => this.plugin.recordActivity(event),
+    );
     await this.refresh();
   }
 
   private async createTask(): Promise<void> {
-    await composeTask(this.app, new Date());
+    await composeTask(
+      this.app,
+      new Date(),
+      this.plugin.getSettings().taskFolder,
+      (event) => this.plugin.recordActivity(event),
+    );
     await this.refresh();
   }
 
@@ -311,6 +329,9 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
   );
 }
 
-export function create(leaf: WorkspaceLeaf): ActivityView {
-  return new ActivityView(leaf);
+export function create(
+  leaf: WorkspaceLeaf,
+  plugin: TimelinePlugin,
+): ActivityView {
+  return new ActivityView(leaf, plugin);
 }

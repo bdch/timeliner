@@ -1,14 +1,23 @@
 import { Plugin } from "obsidian";
-import { appendActivityEvent } from "./adapters/activity";
+import {
+  activityLogPath,
+  appendActivityEvent,
+  type ActivityEventInput,
+} from "./adapters/activity";
 import { GoalWatcher } from "./adapters/goal-watch";
+import type { GoalConfig } from "./adapters/goals";
+import type { Zoom } from "./engine/time-axis";
 import { registerCommands } from "./plugin/commands";
 import {
   DEFAULT_SETTINGS,
-  TimelineSettingTab,
+  goalConfigFromSettings,
+  localeFromSettings,
+  normalizeSettings,
   type TimelineSettings,
-} from "./plugin/settings";
+} from "./plugin/config";
+import { TimelineSettingTab } from "./plugin/settings";
 import { refreshViews, registerViews } from "./plugin/views";
-import { ACTIVITY_VIEW, GOALS_VIEW, VIEW_DEFINITIONS } from "./views/definitions";
+import { ACTIVITY_VIEW, VIEW_DEFINITIONS } from "./views/definitions";
 
 export default class TimelinePlugin extends Plugin {
   settings: TimelineSettings = { ...DEFAULT_SETTINGS };
@@ -20,28 +29,76 @@ export default class TimelinePlugin extends Plugin {
     await registerViews(this);
     registerCommands(this);
 
-    this.goalWatcher = new GoalWatcher(this.app, async (event) => {
-      await appendActivityEvent(this.app, event);
-      await refreshViews(this, ACTIVITY_VIEW.type);
-    });
+    this.goalWatcher = this.createWatcher();
     this.goalWatcher.start();
 
     this.addSettingTab(new TimelineSettingTab(this.app, this));
+  }
+
+  getSettings(): TimelineSettings {
+    return this.settings;
   }
 
   getShowEvents(): boolean {
     return this.settings.showEvents;
   }
 
-  async setShowEvents(value: boolean): Promise<void> {
-    this.settings.showEvents = value;
+  getGoalZoom(): Zoom {
+    return this.settings.defaultZoom;
+  }
+
+  getLocale(): string {
+    return localeFromSettings(this.settings);
+  }
+
+  getGoalConfig(): GoalConfig {
+    return goalConfigFromSettings(this.settings);
+  }
+
+  getActivityLogPath(): string {
+    return activityLogPath(this.app, this.manifest.id);
+  }
+
+  async recordActivity(input: ActivityEventInput): Promise<void> {
+    await appendActivityEvent(this.app, input, this.getActivityLogPath());
+  }
+
+  async updateSettings(
+    patch: Partial<TimelineSettings>,
+    options: { reloadWatcher?: boolean } = {},
+  ): Promise<void> {
+    this.settings = normalizeSettings({ ...this.settings, ...patch });
     await this.saveData(this.settings);
-    await refreshViews(this, GOALS_VIEW.type);
+
+    if ("goalFolder" in patch && options.reloadWatcher !== false) {
+      this.goalWatcher?.reload();
+    }
+
+    const zoom =
+      "defaultZoom" in patch ? this.settings.defaultZoom : undefined;
+
+    for (const definition of VIEW_DEFINITIONS) {
+      await refreshViews(this, definition.type, zoom);
+    }
+  }
+
+  async setShowEvents(value: boolean): Promise<void> {
+    await this.updateSettings({ showEvents: value });
+  }
+
+  private createWatcher(): GoalWatcher {
+    return new GoalWatcher(
+      this.app,
+      async (event) => {
+        await this.recordActivity(event);
+        await refreshViews(this, ACTIVITY_VIEW.type);
+      },
+      () => this.getGoalConfig(),
+    );
   }
 
   private async loadSettings(): Promise<void> {
-    const data = await this.loadData();
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
+    this.settings = normalizeSettings(await this.loadData());
   }
 
   onunload(): void {

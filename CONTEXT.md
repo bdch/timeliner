@@ -29,6 +29,10 @@ A note in `Ziele/` carrying the tags `goal` and `timeline` and the field `showOn
 
 A rendered goal interval from `start-date` to `end-date`. Its `kind` is `range` or `point`.
 
+## Goal schema
+
+Fixed frontmatter contract: tags `goal` and `timeline`, `showOnTimeline`, `start-date`, `end-date`, `plan-ende`, `voraussetzungen`, `categories`, `type`, `status`, `color`. The goal folder, template path, and status aliases are settings. Unknown status values stay visible with their raw value, for example `paused`, and are never mapped to `Planned`.
+
 ## Card
 
 The shared visual unit for a goal or event: eyebrow, optional icon, title, meta line, optional excerpt box, and an accent color.

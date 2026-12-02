@@ -14,6 +14,8 @@ import {
   type SelectOption,
 } from "./controls";
 
+const FILTER_STATUSES: readonly GoalStatus[] = [...GOAL_STATUSES, "unknown"];
+
 export interface GoalsControlsState {
   readonly zoom: Zoom;
   readonly status: GoalStatus | "all";
@@ -48,7 +50,7 @@ export function createGoalsControls(
     UI_TEXT.filters.status,
     [
       { value: "all", label: UI_TEXT.filters.allStatuses },
-      ...GOAL_STATUSES.map((status) => ({
+      ...FILTER_STATUSES.map((status) => ({
         value: status,
         label: goalStatusLabel(status),
       })),

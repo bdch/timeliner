@@ -1,4 +1,5 @@
 import type TimelinePlugin from "../main";
+import type { Zoom } from "../engine/time-axis";
 import { VIEW_DEFINITIONS } from "../views/definitions";
 import { isTimelineView } from "../views/view-definition";
 
@@ -29,9 +30,14 @@ export async function openView(
 export async function refreshViews(
   plugin: TimelinePlugin,
   type: string,
+  defaultZoom?: Zoom,
 ): Promise<void> {
   for (const leaf of plugin.app.workspace.getLeavesOfType(type)) {
     if (isTimelineView(leaf.view)) {
+      if (defaultZoom) {
+        leaf.view.setDefaultZoom?.(defaultZoom);
+      }
+
       await leaf.view.refresh();
     }
   }
