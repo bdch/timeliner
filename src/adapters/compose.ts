@@ -24,7 +24,7 @@ export async function composeGoal(
   await ensureFolder(app, folder);
 
   const dateText = formatDate(date);
-  const title = `Neues Ziel ${dateText}`;
+  const title = `New goal ${dateText}`;
   const path = `${folder}/${title}.md`;
 
   let body = "";

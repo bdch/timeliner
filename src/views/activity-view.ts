@@ -8,6 +8,7 @@ import {
   createTimeline,
   type TimelineHandle,
 } from "../engine/render";
+import { UI_TEXT } from "../engine/strings.ts";
 import { zoomLabel, type Zoom } from "../engine/time-axis";
 import { ACTIVITY_VIEW } from "./definitions";
 import { composeNote, composeTask } from "../adapters/compose";
@@ -89,11 +90,15 @@ export class ActivityView extends ItemView {
     this.createZoomControl();
 
     const actions = controls.createDiv({ cls: "ote-actions" });
-    const noteButton = actions.createEl("button", { text: "New note" });
+    const noteButton = actions.createEl("button", {
+      text: UI_TEXT.activity.newNote,
+    });
     noteButton.addEventListener("click", () => {
       void this.createNote();
     });
-    const taskButton = actions.createEl("button", { text: "New task" });
+    const taskButton = actions.createEl("button", {
+      text: UI_TEXT.activity.newTask,
+    });
     taskButton.addEventListener("click", () => {
       void this.createTask();
     });
@@ -102,9 +107,15 @@ export class ActivityView extends ItemView {
     this.barsEl = sidebar.createDiv({ cls: "ote-bars" });
 
     const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
-    folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
+    folderWrap.createDiv({
+      cls: "ote-filter-label",
+      text: UI_TEXT.activity.folder,
+    });
     this.folderDropdown = new DropdownComponent(folderWrap);
-    this.folderDropdown.selectEl.setAttribute("aria-label", "Folder");
+    this.folderDropdown.selectEl.setAttribute(
+      "aria-label",
+      UI_TEXT.activity.folder,
+    );
     this.folderDropdown.onChange((value) => {
       this.folderFilter = value;
       void this.refresh();
@@ -112,7 +123,7 @@ export class ActivityView extends ItemView {
 
     this.hostEl = main.createDiv({ cls: "ote-timeline-host" });
     const timeline = createTimeline(this.hostEl, {
-      emptyText: "No activity recorded yet.",
+      emptyText: UI_TEXT.activity.empty,
     });
     this.timeline = timeline;
 
@@ -225,7 +236,7 @@ export class ActivityView extends ItemView {
 
     this.folderOptionsCache = folders;
     this.folderDropdown.selectEl.empty();
-    this.folderDropdown.addOption("", "All folders");
+    this.folderDropdown.addOption("", UI_TEXT.activity.allFolders);
 
     for (const folder of folders) {
       this.folderDropdown.addOption(folder, folder);

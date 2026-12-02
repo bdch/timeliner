@@ -8,9 +8,9 @@ Shared rendering and query layer for time-based views. Provides the time axis, z
 
 ## ItemView
 
-An Obsidian workspace view registered by the plugin. This plugin registers two: Lebensziele View and Activity View.
+An Obsidian workspace view registered by the plugin. This plugin registers two: Goals View and Activity View.
 
-## Lebensziele View
+## Goals View
 
 Primary view. Renders goals as vertical segments on a time axis.
 

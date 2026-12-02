@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Project: Obsidian Timeline Engine. Primary view is Lebensziele, secondary view is Activity.
+Project: Obsidian Timeline Engine. Primary view is Goals, secondary view is Activity.
 
 ## Language
 
@@ -31,7 +31,7 @@ English for code, docs, commits, issues, and review replies. User vault notes ma
 - Corrections are compensating events. Never edit or delete a log entry.
 - Do not register the `ob-timeline` codeblock. `timelines-revamped` owns that legacy renderer.
 - `Dashboard.md` reads goal frontmatter directly. Keep that contract stable.
-- Tasks stay off the Lebensziele View. The connection is `projects: [[Ziel]]`.
+- Tasks stay off the Goals View. The connection is `projects: [[Ziel]]`.
 
 ## Agent skills
 

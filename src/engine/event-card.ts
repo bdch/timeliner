@@ -5,6 +5,7 @@ import type {
 } from "../adapters/activity";
 import { activityEventPath } from "../adapters/activity.ts";
 import type { CardContent, TimelineRow } from "./render.ts";
+import { goalStatusLabel } from "./strings.ts";
 
 export interface ActivityTypeMeta {
   readonly plural: string;
@@ -176,6 +177,10 @@ function transitionFor(event: ActivityEvent): string | undefined {
       after.trim() !== "" &&
       before !== after
     ) {
+      if (beforeKey === "status_before") {
+        return `${goalStatusLabel(before)} \u2192 ${goalStatusLabel(after)}`;
+      }
+
       return `${before} \u2192 ${after}`;
     }
   }

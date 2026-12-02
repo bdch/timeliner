@@ -5,6 +5,7 @@ import { GoalsView } from "./views/goals-view";
 import { appendActivityEvent } from "./adapters/activity";
 import { composeGoal, composeNote, composeTask } from "./adapters/compose";
 import { GoalWatcher } from "./adapters/goal-watch";
+import { UI_TEXT } from "./engine/strings.ts";
 
 export interface TimelineSettings {
   showEvents: boolean;
@@ -24,19 +25,19 @@ export default class TimelinePlugin extends Plugin {
 
     this.addCommand({
       id: "open-goals-timeline",
-      name: "Open Lebensziele timeline",
+      name: UI_TEXT.commands.openGoals,
       callback: () => this.openView(GOALS_VIEW.type),
     });
 
     this.addCommand({
       id: "open-activity-timeline",
-      name: "Open Activity timeline",
+      name: UI_TEXT.commands.openActivity,
       callback: () => this.openView(ACTIVITY_VIEW.type),
     });
 
     this.addCommand({
       id: "refresh-activity-timeline",
-      name: "Refresh Activity timeline",
+      name: UI_TEXT.commands.refreshActivity,
       callback: () => {
         void this.refreshActivityViews();
       },
@@ -44,7 +45,7 @@ export default class TimelinePlugin extends Plugin {
 
     this.addCommand({
       id: "create-goal-at-today",
-      name: "Create goal at today",
+      name: UI_TEXT.commands.createGoal,
       callback: () => {
         void this.createGoalAtToday();
       },
@@ -52,7 +53,7 @@ export default class TimelinePlugin extends Plugin {
 
     this.addCommand({
       id: "create-task-at-today",
-      name: "Create task at today",
+      name: UI_TEXT.commands.createTask,
       callback: () => {
         void this.createTaskAtToday();
       },
@@ -60,7 +61,7 @@ export default class TimelinePlugin extends Plugin {
 
     this.addCommand({
       id: "create-note-at-today",
-      name: "Create note at today",
+      name: UI_TEXT.commands.createNote,
       callback: () => {
         void this.createNoteAtToday();
       },
@@ -68,17 +69,17 @@ export default class TimelinePlugin extends Plugin {
 
     this.addCommand({
       id: "log-sample-activity-event",
-      name: "Log sample activity event",
+      name: UI_TEXT.commands.logSample,
       callback: () => {
         void this.logSampleActivity();
       },
     });
 
-    this.addRibbonIcon(GOALS_VIEW.icon, "Open Lebensziele timeline", () =>
+    this.addRibbonIcon(GOALS_VIEW.icon, UI_TEXT.commands.openGoals, () =>
       this.openView(GOALS_VIEW.type),
     );
 
-    this.addRibbonIcon(ACTIVITY_VIEW.icon, "Open Activity timeline", () =>
+    this.addRibbonIcon(ACTIVITY_VIEW.icon, UI_TEXT.commands.openActivity, () =>
       this.openView(ACTIVITY_VIEW.type),
     );
 
@@ -159,8 +160,8 @@ export default class TimelinePlugin extends Plugin {
       {
         type: "note" as const,
         origin: "core",
-        title: "Created note: Lebensziele",
-        path: "Ziele/Beispielziel - Studium.md",
+        title: "Created note: Goals",
+        path: "Goals/Example goal - Studies.md",
         excerpt: "New goal note.",
         action: "created" as const,
       },
@@ -168,7 +169,7 @@ export default class TimelinePlugin extends Plugin {
         type: "task" as const,
         origin: "tasks",
         title: "Task completed",
-        path: "TaskNotes/Tasks/Beispieltask.md",
+        path: "TaskNotes/Tasks/Example task.md",
         action: "completed" as const,
       },
       {
@@ -206,8 +207,8 @@ class TimelineSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     new Setting(containerEl)
-      .setName("Show event lane in Lebensziele")
-      .setDesc("Render goal-related events as points below the spans.")
+      .setName(UI_TEXT.settings.eventLane)
+      .setDesc(UI_TEXT.settings.eventLaneDesc)
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.getShowEvents())

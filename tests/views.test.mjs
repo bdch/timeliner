@@ -12,7 +12,7 @@ test("defines two distinct views", () => {
   assert.equal(new Set(VIEW_DEFINITIONS.map((view) => view.type)).size, 2);
   assert.deepEqual(
     VIEW_DEFINITIONS.map((view) => view.displayText),
-    ["Lebensziele", "Activity"],
+    ["Goals", "Activity"],
   );
   assert.deepEqual(
     VIEW_DEFINITIONS.map((view) => view.defaultZoom),

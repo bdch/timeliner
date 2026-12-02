@@ -1,4 +1,5 @@
 import { renderIcon } from "./icons.ts";
+import { UI_TEXT } from "./strings.ts";
 import type { TimeBucket } from "./time-axis";
 
 export interface TimeRange {
@@ -251,8 +252,18 @@ export function createSpanTimeline(
         const marker = items.createDiv({ cls: "ote-conflict-marker" });
         marker.style.top = `${isPoint ? startTop - 8 : startTop}px`;
         marker.style.left = `${segmentLeft + anchorSize + 2}px`;
-        marker.setAttribute("aria-label", `Conflict: ${span.conflictWith?.join(", ") ?? "dependency"}`);
-        marker.setAttribute("title", `Conflict: starts before ${span.conflictWith?.join(", ")}`);
+        marker.setAttribute(
+          "aria-label",
+          UI_TEXT.conflicts.marker(
+            span.conflictWith?.join(", ") ?? "dependency",
+          ),
+        );
+        marker.setAttribute(
+          "title",
+          UI_TEXT.conflicts.startsBefore(
+            span.conflictWith?.join(", ") ?? "dependency",
+          ),
+        );
       }
 
       if (span.color) {
@@ -263,8 +274,8 @@ export function createSpanTimeline(
         const marker = items.createDiv({ cls: "ote-plan-marker" });
         marker.style.top = `${topOf(span.plannedEnd)}px`;
         marker.style.left = `${segmentLeft - 3}px`;
-        marker.setAttribute("aria-label", span.plannedLabel ?? "plan-ende");
-        marker.setAttribute("title", span.plannedLabel ?? "plan-ende");
+        marker.setAttribute("aria-label", span.plannedLabel ?? UI_TEXT.goals.plannedEnd);
+        marker.setAttribute("title", span.plannedLabel ?? UI_TEXT.goals.plannedEnd);
       }
 
       const card = items.createDiv({ cls: "ote-span-card" });

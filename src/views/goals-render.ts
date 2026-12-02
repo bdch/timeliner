@@ -14,6 +14,7 @@ import {
   zoomLabel,
   type Zoom,
 } from "../engine/time-axis";
+import { UI_TEXT, goalStatusLabel } from "../engine/strings.ts";
 
 const PX_PER_BUCKET = 64;
 const MIN_HEIGHT = 240;
@@ -53,7 +54,7 @@ export function renderGoals(
     to,
     axis,
     height,
-    emptyText: "No goals on the timeline yet.",
+    emptyText: UI_TEXT.goals.empty,
     onAxisClick,
   });
 
@@ -95,7 +96,7 @@ function toRow(
   return {
     id: span.path,
     title: span.title,
-    eyebrow: span.status,
+    eyebrow: goalStatusLabel(span.status),
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
     meta,
@@ -107,7 +108,7 @@ function toRow(
     lane,
     plannedEnd: span.plannedEnd,
     plannedLabel: span.plannedEnd
-      ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}`
+      ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(span.plannedEnd, "month")}`
       : undefined,
     conflict: Boolean(conflictWith && conflictWith.length > 0),
     conflictWith,

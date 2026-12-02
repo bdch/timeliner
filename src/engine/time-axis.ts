@@ -67,15 +67,17 @@ export function generateBuckets(
   return buckets;
 }
 
+const DEFAULT_LOCALE = "en-US";
+
 export function formatDate(
   date: Date,
   options: Intl.DateTimeFormatOptions,
-  locale = "de-DE",
+  locale = DEFAULT_LOCALE,
 ): string {
   return new Intl.DateTimeFormat(locale, options).format(date);
 }
 
-export function formatBucketLabel(date: Date, zoom: Zoom, locale = "de-DE"): string {
+export function formatBucketLabel(date: Date, zoom: Zoom, locale = DEFAULT_LOCALE): string {
   const options: Intl.DateTimeFormatOptions =
     zoom === "year"
       ? { year: "numeric" }

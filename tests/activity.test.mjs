@@ -420,7 +420,7 @@ test("goal status changes render a transition in the meta line", () => {
     }),
   );
 
-  assert.equal(fields.meta, "Ziele/X.md \u00b7 aktiv \u2192 erreicht");
+  assert.equal(fields.meta, "Ziele/X.md \u00b7 Active \u2192 Achieved");
 });
 
 test("replanned goals render the plan-ende transition", () => {
@@ -505,10 +505,10 @@ test("activity groups carry month and day headers with counts", () => {
     }),
   ]);
 
-  assert.equal(groups[0].month.label, "Februar 2026");
+  assert.equal(groups[0].month.label, "February 2026");
   assert.equal(groups[0].day.meta, "1 event");
-  assert.equal(groups[1].month.label, "Januar 2026");
-  assert.equal(groups[1].day.label, "Mo., 5. Jan.");
+  assert.equal(groups[1].month.label, "January 2026");
+  assert.equal(groups[1].day.label, "Mon, Jan 5");
   assert.equal(groups[1].day.meta, "2 events");
   assert.equal(groups[1].rows.length, 2);
   assert.notEqual(groups[1].month.id, groups[0].month.id);

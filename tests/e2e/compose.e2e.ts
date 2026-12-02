@@ -13,7 +13,7 @@ describe("Click-to-insert composers", () => {
 
     const exists = await browser.executeObsidian(async ({ app }) => {
       const today = new Date().toISOString().slice(0, 10);
-      const path = `Ziele/Neues Ziel ${today}.md`;
+      const path = `Ziele/New goal ${today}.md`;
       return app.vault.adapter.exists(path);
     });
 
@@ -21,7 +21,7 @@ describe("Click-to-insert composers", () => {
 
     const content = await browser.executeObsidian(async ({ app }) => {
       const today = new Date().toISOString().slice(0, 10);
-      const path = `Ziele/Neues Ziel ${today}.md`;
+      const path = `Ziele/New goal ${today}.md`;
       return app.vault.adapter.read(path);
     });
 

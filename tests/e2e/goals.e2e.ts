@@ -22,7 +22,7 @@ async function openFromCommandPalette(): Promise<void> {
 
   const input = browser.$(".prompt-input");
   await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue("Open Lebensziele timeline");
+  await input.setValue("Open Goals timeline");
   await browser.keys(["Enter"]);
 
   await expect(goalsView()).toBeDisplayed();
@@ -53,7 +53,7 @@ async function countEventRows(): Promise<number> {
   });
 }
 
-describe("Lebensziele view in a real vault", () => {
+describe("Goals view in a real vault", () => {
   beforeEach(async () => {
     await obsidianPage.resetVault();
   });
@@ -74,6 +74,9 @@ describe("Lebensziele view in a real vault", () => {
     ]);
 
     assert.equal(await countConflictMarkers(), 1);
+
+    const planLabel = await goalsView().$(".ote-plan-marker");
+    await expect(planLabel).toHaveAttribute("title", /^Planned end: /);
 
     const pointAnchors = await browser.execute(() => {
       const view = document.querySelector(
@@ -172,7 +175,7 @@ describe("Lebensziele view in a real vault", () => {
     const pointCard = goalsView().$(
       '.ote-span-card[data-id="Ziele/Beispielziel - Punkt.md"]',
     );
-    await expect(pointCard).toHaveText(/erreicht/i);
+    await expect(pointCard).toHaveText(/Achieved/i);
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
@@ -187,7 +190,7 @@ describe("Lebensziele view in a real vault", () => {
     });
 
     await browser.waitUntil(
-      async () => /verworfen/i.test(await pointCard.getText()),
+      async () => /Abandoned/i.test(await pointCard.getText()),
       {
         timeout: 10_000,
         timeoutMsg: "Point goal did not re-render",

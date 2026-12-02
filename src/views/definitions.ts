@@ -1,4 +1,5 @@
 import type { Zoom } from "../engine/time-axis";
+import { UI_TEXT } from "../engine/strings.ts";
 
 export interface ViewDefinition {
   readonly type: string;
@@ -9,14 +10,14 @@ export interface ViewDefinition {
 
 export const GOALS_VIEW: ViewDefinition = {
   type: "ote-goals-view",
-  displayText: "Lebensziele",
+  displayText: UI_TEXT.goalsView,
   icon: "target",
   defaultZoom: "year",
 };
 
 export const ACTIVITY_VIEW: ViewDefinition = {
   type: "ote-activity-view",
-  displayText: "Activity",
+  displayText: UI_TEXT.activityView,
   icon: "activity",
   defaultZoom: "week",
 };

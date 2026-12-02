@@ -7,6 +7,7 @@ import { activityRow } from "../engine/event-card";
 import { GOALS_VIEW } from "./definitions";
 import { createGoalsHeader, renderGoals } from "./goals-render";
 import { createTimeline } from "../engine/render";
+import { UI_TEXT } from "../engine/strings.ts";
 import type TimelinePlugin from "../main";
 
 export class GoalsView extends ItemView {
@@ -128,7 +129,9 @@ export class GoalsView extends ItemView {
   }
 
   private toggleLabel(): string {
-    return this.plugin.getShowEvents() ? "Events: on" : "Events: off";
+    return this.plugin.getShowEvents()
+      ? UI_TEXT.goals.eventsOn
+      : UI_TEXT.goals.eventsOff;
   }
 
   private async loadEventsByGoal(
@@ -163,7 +166,7 @@ export class GoalsView extends ItemView {
       .sort((left, right) => left.timestamp - right.timestamp);
 
     const timeline = createTimeline(this.eventsEl, {
-      emptyText: "No goal events yet.",
+      emptyText: UI_TEXT.goals.emptyEvents,
     });
 
     timeline.setGroups([
@@ -176,6 +179,7 @@ export class GoalsView extends ItemView {
               month: "2-digit",
               hour: "2-digit",
               minute: "2-digit",
+              hour12: false,
             }),
           ),
         ),

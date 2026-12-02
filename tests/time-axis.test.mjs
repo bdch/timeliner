@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addZoom,
+  formatDate,
   generateBuckets,
   startOf,
   zoomLabel,
@@ -56,6 +57,13 @@ test("generateBuckets covers the range without exceeding the limit", () => {
 
 test("generateBuckets returns nothing for invalid input", () => {
   assert.deepEqual(generateBuckets(new Date("nope"), new Date(), "day"), []);
+});
+
+test("date labels default to English", () => {
+  assert.equal(
+    formatDate(new Date(2026, 0, 5), { month: "long", year: "numeric" }),
+    "January 2026",
+  );
 });
 
 test("zoom labels are display ready", () => {

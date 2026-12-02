@@ -5,6 +5,7 @@ import {
   eventFolder,
 } from "../adapters/activity.ts";
 import { ACTIVITY_TYPE_META, activityRow } from "../engine/event-card.ts";
+import { UI_TEXT } from "../engine/strings.ts";
 import type {
   TimelineGroup,
   TimelineGroupHeader,
@@ -75,7 +76,7 @@ export function activityGroups(
           label: formatDayLabel(date),
           meta:
             dayKey === todayKey
-              ? "Today"
+              ? UI_TEXT.activity.today
               : `${dayCount} event${dayCount === 1 ? "" : "s"}`,
         },
         rows: [],
@@ -97,7 +98,11 @@ export function activityGroups(
     current?.rows.push(
       activityRow(
         event,
-        formatDate(date, { hour: "2-digit", minute: "2-digit" }),
+        formatDate(date, {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
       ),
     );
   }
@@ -180,7 +185,7 @@ export function renderHeatmap(
   parent.empty();
   parent.createDiv({
     cls: "ote-heatmap-title",
-    text: `Activity \u00b7 last ${HEATMAP_WEEKS} weeks`,
+    text: UI_TEXT.activity.heatmapTitle(HEATMAP_WEEKS),
   });
 
   const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
@@ -238,7 +243,7 @@ export function renderBars(
   events: readonly ActivityEvent[],
 ): void {
   parent.empty();
-  parent.createDiv({ cls: "ote-bars-title", text: "By type" });
+  parent.createDiv({ cls: "ote-bars-title", text: UI_TEXT.activity.byType });
 
   const rows = barRows(events);
   const maxCount = Math.max(1, ...rows.map((row) => row.count));

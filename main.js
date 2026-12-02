@@ -25,16 +25,66 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian3 = require("obsidian");
 
+// src/engine/strings.ts
+var UI_TEXT = {
+  goalsView: "Goals",
+  activityView: "Activity",
+  commands: {
+    openGoals: "Open Goals timeline",
+    openActivity: "Open Activity timeline",
+    refreshActivity: "Refresh Activity timeline",
+    createGoal: "Create goal at today",
+    createTask: "Create task at today",
+    createNote: "Create note at today",
+    logSample: "Log sample activity event"
+  },
+  settings: {
+    eventLane: "Show event lane in Goals",
+    eventLaneDesc: "Render goal-related events as points below the spans."
+  },
+  goals: {
+    eventsOn: "Events: on",
+    eventsOff: "Events: off",
+    empty: "No goals on the timeline yet.",
+    emptyEvents: "No goal events yet.",
+    plannedEnd: "Planned end"
+  },
+  statusLabels: {
+    geplant: "Planned",
+    aktiv: "Active",
+    erreicht: "Achieved",
+    "gef\xE4hrdet": "At risk",
+    verworfen: "Abandoned"
+  },
+  activity: {
+    newNote: "New note",
+    newTask: "New task",
+    folder: "Folder",
+    allFolders: "All folders",
+    empty: "No activity recorded yet.",
+    today: "Today",
+    byType: "By type",
+    heatmapTitle: (weeks) => `Activity \xB7 last ${weeks} weeks`
+  },
+  conflicts: {
+    marker: (names) => `Conflict: ${names}`,
+    startsBefore: (names) => `Conflict: starts before ${names}`
+  }
+};
+function goalStatusLabel(status) {
+  return UI_TEXT.statusLabels[status] ?? status;
+}
+
 // src/views/definitions.ts
 var GOALS_VIEW = {
   type: "ote-goals-view",
-  displayText: "Lebensziele",
+  displayText: UI_TEXT.goalsView,
   icon: "target",
   defaultZoom: "year"
 };
 var ACTIVITY_VIEW = {
   type: "ote-activity-view",
-  displayText: "Activity",
+  displayText: UI_TEXT.activityView,
   icon: "activity",
   defaultZoom: "week"
 };
@@ -471,8 +521,18 @@ function createSpanTimeline(parent, options) {
         const marker = items.createDiv({ cls: "ote-conflict-marker" });
         marker.style.top = `${isPoint ? startTop - 8 : startTop}px`;
         marker.style.left = `${segmentLeft + anchorSize + 2}px`;
-        marker.setAttribute("aria-label", `Conflict: ${span.conflictWith?.join(", ") ?? "dependency"}`);
-        marker.setAttribute("title", `Conflict: starts before ${span.conflictWith?.join(", ")}`);
+        marker.setAttribute(
+          "aria-label",
+          UI_TEXT.conflicts.marker(
+            span.conflictWith?.join(", ") ?? "dependency"
+          )
+        );
+        marker.setAttribute(
+          "title",
+          UI_TEXT.conflicts.startsBefore(
+            span.conflictWith?.join(", ") ?? "dependency"
+          )
+        );
       }
       if (span.color) {
         segment.style.setProperty("--ote-color", span.color);
@@ -481,8 +541,8 @@ function createSpanTimeline(parent, options) {
         const marker = items.createDiv({ cls: "ote-plan-marker" });
         marker.style.top = `${topOf(span.plannedEnd)}px`;
         marker.style.left = `${segmentLeft - 3}px`;
-        marker.setAttribute("aria-label", span.plannedLabel ?? "plan-ende");
-        marker.setAttribute("title", span.plannedLabel ?? "plan-ende");
+        marker.setAttribute("aria-label", span.plannedLabel ?? UI_TEXT.goals.plannedEnd);
+        marker.setAttribute("title", span.plannedLabel ?? UI_TEXT.goals.plannedEnd);
       }
       const card = items.createDiv({ cls: "ote-span-card" });
       const cardTop = isPoint ? startTop - 8 : startTop;
@@ -588,10 +648,11 @@ function generateBuckets(from, to, zoom, limit = 500) {
   }
   return buckets;
 }
-function formatDate(date, options, locale = "de-DE") {
+var DEFAULT_LOCALE = "en-US";
+function formatDate(date, options, locale = DEFAULT_LOCALE) {
   return new Intl.DateTimeFormat(locale, options).format(date);
 }
-function formatBucketLabel(date, zoom, locale = "de-DE") {
+function formatBucketLabel(date, zoom, locale = DEFAULT_LOCALE) {
   const options = zoom === "year" ? { year: "numeric" } : zoom === "month" ? { month: "short", year: "numeric" } : { day: "2-digit", month: "2-digit" };
   return formatDate(date, options, locale);
 }
@@ -615,7 +676,7 @@ async function composeGoal(app, date, emit = async (event) => {
   const adapter = app.vault.adapter;
   await ensureFolder(app, folder);
   const dateText = formatDate2(date);
-  const title = `Neues Ziel ${dateText}`;
+  const title = `New goal ${dateText}`;
   const path = `${folder}/${title}.md`;
   let body = "";
   try {
@@ -883,6 +944,9 @@ function transitionFor(event) {
     const before = meta[beforeKey];
     const after = meta[afterKey];
     if (typeof before === "string" && typeof after === "string" && before.trim() !== "" && after.trim() !== "" && before !== after) {
+      if (beforeKey === "status_before") {
+        return `${goalStatusLabel(before)} \u2192 ${goalStatusLabel(after)}`;
+      }
       return `${before} \u2192 ${after}`;
     }
   }
@@ -930,7 +994,7 @@ function activityGroups(events, now = /* @__PURE__ */ new Date()) {
         day: {
           id: `day-${dayKey}`,
           label: formatDayLabel(date),
-          meta: dayKey === todayKey ? "Today" : `${dayCount} event${dayCount === 1 ? "" : "s"}`
+          meta: dayKey === todayKey ? UI_TEXT.activity.today : `${dayCount} event${dayCount === 1 ? "" : "s"}`
         },
         rows: []
       };
@@ -948,7 +1012,11 @@ function activityGroups(events, now = /* @__PURE__ */ new Date()) {
     current?.rows.push(
       activityRow(
         event,
-        formatDate(date, { hour: "2-digit", minute: "2-digit" })
+        formatDate(date, {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false
+        })
       )
     );
   }
@@ -1000,7 +1068,7 @@ function renderHeatmap(parent, events, now = /* @__PURE__ */ new Date()) {
   parent.empty();
   parent.createDiv({
     cls: "ote-heatmap-title",
-    text: `Activity \xB7 last ${HEATMAP_WEEKS} weeks`
+    text: UI_TEXT.activity.heatmapTitle(HEATMAP_WEEKS)
   });
   const grid = parent.createDiv({ cls: "ote-heatmap-grid" });
   grid.style.gridTemplateColumns = `repeat(${HEATMAP_WEEKS}, 1fr)`;
@@ -1039,7 +1107,7 @@ function barRows(events) {
 }
 function renderBars(parent, events) {
   parent.empty();
-  parent.createDiv({ cls: "ote-bars-title", text: "By type" });
+  parent.createDiv({ cls: "ote-bars-title", text: UI_TEXT.activity.byType });
   const rows = barRows(events);
   const maxCount = Math.max(1, ...rows.map((row) => row.count));
   for (const row of rows) {
@@ -1121,27 +1189,37 @@ var ActivityView = class extends import_obsidian.ItemView {
     this.zoomControlEl.setAttribute("aria-label", "Zoom");
     this.createZoomControl();
     const actions = controls.createDiv({ cls: "ote-actions" });
-    const noteButton = actions.createEl("button", { text: "New note" });
+    const noteButton = actions.createEl("button", {
+      text: UI_TEXT.activity.newNote
+    });
     noteButton.addEventListener("click", () => {
       void this.createNote();
     });
-    const taskButton = actions.createEl("button", { text: "New task" });
+    const taskButton = actions.createEl("button", {
+      text: UI_TEXT.activity.newTask
+    });
     taskButton.addEventListener("click", () => {
       void this.createTask();
     });
     this.heatmapEl = sidebar.createDiv({ cls: "ote-heatmap" });
     this.barsEl = sidebar.createDiv({ cls: "ote-bars" });
     const folderWrap = sidebar.createDiv({ cls: "ote-folder-filter" });
-    folderWrap.createDiv({ cls: "ote-filter-label", text: "Folder" });
+    folderWrap.createDiv({
+      cls: "ote-filter-label",
+      text: UI_TEXT.activity.folder
+    });
     this.folderDropdown = new import_obsidian.DropdownComponent(folderWrap);
-    this.folderDropdown.selectEl.setAttribute("aria-label", "Folder");
+    this.folderDropdown.selectEl.setAttribute(
+      "aria-label",
+      UI_TEXT.activity.folder
+    );
     this.folderDropdown.onChange((value) => {
       this.folderFilter = value;
       void this.refresh();
     });
     this.hostEl = main.createDiv({ cls: "ote-timeline-host" });
     const timeline = createTimeline(this.hostEl, {
-      emptyText: "No activity recorded yet."
+      emptyText: UI_TEXT.activity.empty
     });
     this.timeline = timeline;
     this.registerEvent(
@@ -1234,7 +1312,7 @@ var ActivityView = class extends import_obsidian.ItemView {
     }
     this.folderOptionsCache = folders;
     this.folderDropdown.selectEl.empty();
-    this.folderDropdown.addOption("", "All folders");
+    this.folderDropdown.addOption("", UI_TEXT.activity.allFolders);
     for (const folder of folders) {
       this.folderDropdown.addOption(folder, folder);
     }
@@ -1493,7 +1571,7 @@ function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick) {
     to,
     axis,
     height,
-    emptyText: "No goals on the timeline yet.",
+    emptyText: UI_TEXT.goals.empty,
     onAxisClick
   });
   const lanes = assignLanes(spans);
@@ -1515,7 +1593,7 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
   return {
     id: span.path,
     title: span.title,
-    eyebrow: span.status,
+    eyebrow: goalStatusLabel(span.status),
     icon: span.kind === "point" ? "target" : "flag",
     accent: COLOR_VALUES[span.color],
     meta,
@@ -1526,7 +1604,7 @@ ${events.map((event) => event.title).join("\n")}` : span.title;
     color: COLOR_VALUES[span.color],
     lane,
     plannedEnd: span.plannedEnd,
-    plannedLabel: span.plannedEnd ? `Plan-Ende: ${formatBucketLabel(span.plannedEnd, "month")}` : void 0,
+    plannedLabel: span.plannedEnd ? `${UI_TEXT.goals.plannedEnd}: ${formatBucketLabel(span.plannedEnd, "month")}` : void 0,
     conflict: Boolean(conflictWith && conflictWith.length > 0),
     conflictWith
   };
@@ -1654,7 +1732,7 @@ var GoalsView = class extends import_obsidian2.ItemView {
     await this.refresh();
   }
   toggleLabel() {
-    return this.plugin.getShowEvents() ? "Events: on" : "Events: off";
+    return this.plugin.getShowEvents() ? UI_TEXT.goals.eventsOn : UI_TEXT.goals.eventsOff;
   }
   async loadEventsByGoal(spans) {
     const events = await loadActivityEvents(this.app);
@@ -1678,7 +1756,7 @@ var GoalsView = class extends import_obsidian2.ItemView {
     const goalPaths = new Set(spans.map((span) => span.path));
     const goalEvents = allEvents.filter((event) => event.goalPath && goalPaths.has(event.goalPath)).sort((left, right) => left.timestamp - right.timestamp);
     const timeline = createTimeline(this.eventsEl, {
-      emptyText: "No goal events yet."
+      emptyText: UI_TEXT.goals.emptyEvents
     });
     timeline.setGroups([
       {
@@ -1689,7 +1767,8 @@ var GoalsView = class extends import_obsidian2.ItemView {
               day: "2-digit",
               month: "2-digit",
               hour: "2-digit",
-              minute: "2-digit"
+              minute: "2-digit",
+              hour12: false
             })
           )
         )
@@ -1866,57 +1945,57 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
     this.registerView(ACTIVITY_VIEW.type, (leaf) => new ActivityView(leaf));
     this.addCommand({
       id: "open-goals-timeline",
-      name: "Open Lebensziele timeline",
+      name: UI_TEXT.commands.openGoals,
       callback: () => this.openView(GOALS_VIEW.type)
     });
     this.addCommand({
       id: "open-activity-timeline",
-      name: "Open Activity timeline",
+      name: UI_TEXT.commands.openActivity,
       callback: () => this.openView(ACTIVITY_VIEW.type)
     });
     this.addCommand({
       id: "refresh-activity-timeline",
-      name: "Refresh Activity timeline",
+      name: UI_TEXT.commands.refreshActivity,
       callback: () => {
         void this.refreshActivityViews();
       }
     });
     this.addCommand({
       id: "create-goal-at-today",
-      name: "Create goal at today",
+      name: UI_TEXT.commands.createGoal,
       callback: () => {
         void this.createGoalAtToday();
       }
     });
     this.addCommand({
       id: "create-task-at-today",
-      name: "Create task at today",
+      name: UI_TEXT.commands.createTask,
       callback: () => {
         void this.createTaskAtToday();
       }
     });
     this.addCommand({
       id: "create-note-at-today",
-      name: "Create note at today",
+      name: UI_TEXT.commands.createNote,
       callback: () => {
         void this.createNoteAtToday();
       }
     });
     this.addCommand({
       id: "log-sample-activity-event",
-      name: "Log sample activity event",
+      name: UI_TEXT.commands.logSample,
       callback: () => {
         void this.logSampleActivity();
       }
     });
     this.addRibbonIcon(
       GOALS_VIEW.icon,
-      "Open Lebensziele timeline",
+      UI_TEXT.commands.openGoals,
       () => this.openView(GOALS_VIEW.type)
     );
     this.addRibbonIcon(
       ACTIVITY_VIEW.icon,
-      "Open Activity timeline",
+      UI_TEXT.commands.openActivity,
       () => this.openView(ACTIVITY_VIEW.type)
     );
     this.goalWatcher = new GoalWatcher(this.app, async (event) => {
@@ -1983,8 +2062,8 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
       {
         type: "note",
         origin: "core",
-        title: "Created note: Lebensziele",
-        path: "Ziele/Beispielziel - Studium.md",
+        title: "Created note: Goals",
+        path: "Goals/Example goal - Studies.md",
         excerpt: "New goal note.",
         action: "created"
       },
@@ -1992,7 +2071,7 @@ var TimelinePlugin = class extends import_obsidian3.Plugin {
         type: "task",
         origin: "tasks",
         title: "Task completed",
-        path: "TaskNotes/Tasks/Beispieltask.md",
+        path: "TaskNotes/Tasks/Example task.md",
         action: "completed"
       },
       {
@@ -2025,7 +2104,7 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    new import_obsidian3.Setting(containerEl).setName("Show event lane in Lebensziele").setDesc("Render goal-related events as points below the spans.").addToggle(
+    new import_obsidian3.Setting(containerEl).setName(UI_TEXT.settings.eventLane).setDesc(UI_TEXT.settings.eventLaneDesc).addToggle(
       (toggle) => toggle.setValue(this.plugin.getShowEvents()).onChange(async (value) => {
         await this.plugin.setShowEvents(value);
       })
