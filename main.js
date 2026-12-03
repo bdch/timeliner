@@ -92,43 +92,137 @@ function parseActivityEvent(value) {
     meta: record.meta && typeof record.meta === "object" ? record.meta : void 0
   };
 }
+function knownNewlines(app) {
+  let paths = newlinePaths.get(app);
+  if (!paths) {
+    paths = /* @__PURE__ */ new Set();
+    newlinePaths.set(app, paths);
+  }
+  return paths;
+}
+async function rotateActivityLog(app, path, maxBytes = MAX_LOG_BYTES) {
+  const prefix = logArchivePrefix(path);
+  let archive;
+  const rotate = async () => {
+    const adapter = app.vault.adapter;
+    let stat;
+    try {
+      stat = await adapter.stat(path);
+    } catch (error) {
+      if (isMissingFile(error)) {
+        return;
+      }
+      throw error;
+    }
+    if (!stat || stat.size <= maxBytes) {
+      return;
+    }
+    const stamp = Date.now();
+    let candidate = `${prefix}.${stamp}${LOG_SUFFIX}`;
+    let index = 1;
+    while (await adapter.exists(candidate)) {
+      candidate = `${prefix}.${stamp}-${index}${LOG_SUFFIX}`;
+      index += 1;
+    }
+    await adapter.rename(path, candidate);
+    knownNewlines(app).delete(path);
+    await pruneArchives(app, path, adapter);
+    archive = candidate;
+  };
+  const run = rotationQueue.then(rotate, rotate);
+  rotationQueue = run.then(
+    () => void 0,
+    () => void 0
+  );
+  await run;
+  return archive;
+}
+async function pruneArchives(app, path, adapter) {
+  const directory = path.slice(0, path.lastIndexOf("/"));
+  const listing = await adapter.list(directory);
+  const archives = archiveFiles(listing.files, path);
+  while (archives.length > MAX_LOG_ARCHIVES) {
+    const oldest = archives.shift();
+    if (oldest) {
+      await adapter.remove(oldest);
+    }
+  }
+}
 async function loadActivityEvents(app, pathOverride) {
   const path = pathOverride ?? activityLogPath(app);
   const adapter = app.vault.adapter;
-  let exists = false;
-  try {
-    exists = await adapter.exists(path);
-  } catch {
-    exists = false;
-  }
-  if (!exists) {
-    return [];
-  }
-  let raw = "";
-  try {
-    raw = await adapter.read(path);
-  } catch {
-    return [];
-  }
+  const paths = await activityLogFiles(app, path);
   const events = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) {
+  for (const logPath of paths) {
+    let raw = "";
+    try {
+      raw = await adapter.read(logPath);
+    } catch {
       continue;
     }
-    try {
-      const parsed = parseActivityEvent(JSON.parse(trimmed));
-      if (parsed && !seen.has(parsed.id)) {
-        seen.add(parsed.id);
-        events.push(parsed);
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        continue;
       }
-    } catch {
+      try {
+        const parsed = parseActivityEvent(JSON.parse(trimmed));
+        if (parsed && !seen.has(parsed.id)) {
+          seen.add(parsed.id);
+          events.push(parsed);
+        }
+      } catch {
+      }
     }
   }
   return events.sort(compareActivityEvents);
 }
-async function appendActivityEvent(app, input, pathOverride) {
+async function activityLogFiles(app, path) {
+  const directory = path.slice(0, path.lastIndexOf("/"));
+  try {
+    const listing = await app.vault.adapter.list(directory);
+    const archives = archiveFiles(listing.files, path);
+    return [...archives.slice(-MAX_LOG_ARCHIVES), path];
+  } catch {
+    return [path];
+  }
+}
+function logArchivePrefix(path) {
+  if (!path.endsWith(LOG_SUFFIX)) {
+    throw new Error("Activity log path must end with .jsonl");
+  }
+  return path.slice(0, -LOG_SUFFIX.length);
+}
+function archiveFiles(files, path) {
+  const prefix = logArchivePrefix(path);
+  return files.filter((file) => isArchiveName(file, prefix)).sort((left, right) => {
+    const [leftStamp, leftIndex] = archiveOrder(left, prefix);
+    const [rightStamp, rightIndex] = archiveOrder(right, prefix);
+    return leftStamp - rightStamp || leftIndex - rightIndex;
+  });
+}
+function isArchiveName(path, prefix) {
+  if (!path.startsWith(`${prefix}.`) || !path.endsWith(LOG_SUFFIX)) {
+    return false;
+  }
+  const tail = path.slice(prefix.length + 1, -LOG_SUFFIX.length);
+  return /^\d+(-[0-9]+)?$/.test(tail);
+}
+function archiveOrder(path, prefix) {
+  const tail = path.startsWith(`${prefix}.`) ? path.slice(prefix.length + 1, -LOG_SUFFIX.length) : "";
+  const [stamp, index] = tail.split("-");
+  return [Number(stamp) || 0, Number(index) || 0];
+}
+function isMissingFile(error) {
+  if (typeof error === "object" && error !== null) {
+    if (error.code === "ENOENT") {
+      return true;
+    }
+  }
+  return String(error).includes("ENOENT");
+}
+async function appendActivityEvent(app, input, pathOverride, onRotationError) {
   const event = createActivityEvent(input);
   const path = pathOverride ?? activityLogPath(app);
   const adapter = app.vault.adapter;
@@ -136,8 +230,26 @@ async function appendActivityEvent(app, input, pathOverride) {
   if (directory && !await safeExists(adapter, directory)) {
     await adapter.mkdir(directory);
   }
-  await adapter.append(path, `${JSON.stringify(event)}
+  try {
+    await rotateActivityLog(app, path);
+  } catch (error) {
+    onRotationError?.(error);
+  }
+  const exists = await safeExists(adapter, path);
+  const knownNewline = knownNewlines(app);
+  let prefix = "";
+  if (exists && !knownNewline.has(path)) {
+    try {
+      const raw = await adapter.read(path);
+      if (raw && !raw.endsWith("\n")) {
+        prefix = "\n";
+      }
+    } catch {
+    }
+  }
+  await adapter.append(path, `${prefix}${JSON.stringify(event)}
 `);
+  knownNewline.add(path);
   return event;
 }
 function activityEventPath(event) {
@@ -176,7 +288,7 @@ async function safeExists(adapter, path) {
     return false;
   }
 }
-var ACTIVITY_ACTIONS, ACTIVITY_TYPES, LEGACY_REASON_ACTIONS;
+var ACTIVITY_ACTIONS, ACTIVITY_TYPES, LEGACY_REASON_ACTIONS, MAX_LOG_BYTES, MAX_LOG_ARCHIVES, rotationQueue, newlinePaths, LOG_SUFFIX;
 var init_activity = __esm({
   "src/adapters/activity.ts"() {
     "use strict";
@@ -211,6 +323,176 @@ var init_activity = __esm({
       "goal-replanned": "replanned",
       capture: "captured"
     };
+    MAX_LOG_BYTES = 1e6;
+    MAX_LOG_ARCHIVES = 3;
+    rotationQueue = Promise.resolve();
+    newlinePaths = /* @__PURE__ */ new WeakMap();
+    LOG_SUFFIX = ".jsonl";
+  }
+});
+
+// src/adapters/paths.ts
+function normalizeVaultPath(value) {
+  return value.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
+}
+var init_paths = __esm({
+  "src/adapters/paths.ts"() {
+    "use strict";
+  }
+});
+
+// src/adapters/compose.ts
+function wasRecentlyComposed(path) {
+  return RECENTLY_COMPOSED.has(path);
+}
+function markComposed(path) {
+  RECENTLY_COMPOSED.add(path);
+  setTimeout(() => RECENTLY_COMPOSED.delete(path), 2e3);
+}
+async function composeGoal(app, date, config, emit) {
+  const schema = config.schema;
+  const folder = normalizeVaultPath(config.folder);
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, folder);
+  const dateText = formatDate(date);
+  const title = `New goal ${dateText}`;
+  const path = `${folder}/${title}.md`;
+  let body = "";
+  try {
+    const template = config.template ? normalizeVaultPath(config.template) : "";
+    if (template && await adapter.exists(template)) {
+      const raw = await adapter.read(template);
+      body = stripFrontmatter(raw);
+    }
+  } catch {
+    body = "";
+  }
+  const frontmatter = [
+    "---",
+    "tags:",
+    ...schema.tags.map((tag) => `  - ${tag}`),
+    `${schema.startField}: ${dateText}`,
+    `${schema.endField}: ${dateText}`,
+    `color: ${schema.defaultColor}`,
+    `${schema.statusField}: ${schema.defaultStatusValue}`,
+    `${schema.typeField}: range`,
+    `${schema.showOnTimelineField}: true`,
+    `${schema.prerequisitesField}: []`,
+    `${schema.plannedEndField}:`,
+    "progress:",
+    `${schema.categoriesField}: []`,
+    "---",
+    "",
+    body.trim(),
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, frontmatter);
+  await emit(
+    createActivityEvent({
+      type: "note",
+      origin: "manual",
+      title: `Goal created: ${title}`,
+      path,
+      goalPath: path,
+      action: "created",
+      meta: {
+        [schema.startField]: dateText,
+        [schema.endField]: dateText,
+        [schema.statusField]: schema.defaultStatusValue
+      }
+    })
+  );
+  return path;
+}
+async function composeTask(app, date, folder, emit) {
+  const target = normalizeVaultPath(folder);
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, target);
+  const dateText = formatDate(date);
+  const title = `Task ${dateText}`;
+  const path = `${target}/${title}.md`;
+  const content = [
+    "---",
+    "tags:",
+    "  - task",
+    `scheduled: ${dateText}`,
+    "status: open",
+    "---",
+    "",
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, content);
+  await emit(
+    createActivityEvent({
+      type: "task",
+      origin: "manual",
+      title: `Task created: ${title}`,
+      path,
+      action: "created",
+      meta: { scheduled: dateText }
+    })
+  );
+  return path;
+}
+async function composeNote(app, date, folder, emit) {
+  const target = normalizeVaultPath(folder);
+  const adapter = app.vault.adapter;
+  await ensureFolder(app, target);
+  const dateText = formatDate(date);
+  const title = `Note ${dateText}`;
+  const path = `${target}/${title}.md`;
+  const content = [
+    "---",
+    "tags:",
+    "  - note",
+    `created: ${dateText}`,
+    "---",
+    "",
+    ""
+  ].join("\n");
+  markComposed(path);
+  await adapter.write(path, content);
+  await emit(
+    createActivityEvent({
+      type: "note",
+      origin: "manual",
+      title: `Note created: ${title}`,
+      path,
+      action: "created",
+      meta: { created: dateText }
+    })
+  );
+  return path;
+}
+async function ensureFolder(app, folder) {
+  const adapter = app.vault.adapter;
+  const parts = folder.split("/");
+  let current = "";
+  for (const part of parts) {
+    current = current ? `${current}/${part}` : part;
+    if (!await adapter.exists(current)) {
+      await adapter.mkdir(current);
+    }
+  }
+}
+function formatDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function stripFrontmatter(raw) {
+  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+}
+var RECENTLY_COMPOSED;
+var init_compose = __esm({
+  "src/adapters/compose.ts"() {
+    "use strict";
+    init_activity();
+    init_paths();
+    RECENTLY_COMPOSED = /* @__PURE__ */ new Set();
   }
 });
 
@@ -455,171 +737,6 @@ var init_goals = __esm({
       template: "Templates/Ziel Template.md",
       schema: DEFAULT_GOAL_SCHEMA
     };
-  }
-});
-
-// src/adapters/paths.ts
-function normalizeVaultPath(value) {
-  return value.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
-}
-var init_paths = __esm({
-  "src/adapters/paths.ts"() {
-    "use strict";
-  }
-});
-
-// src/adapters/compose.ts
-function wasRecentlyComposed(path) {
-  return RECENTLY_COMPOSED.has(path);
-}
-function markComposed(path) {
-  RECENTLY_COMPOSED.add(path);
-  setTimeout(() => RECENTLY_COMPOSED.delete(path), 2e3);
-}
-async function composeGoal(app, date, config, emit) {
-  const schema = config.schema;
-  const folder = normalizeVaultPath(config.folder);
-  const adapter = app.vault.adapter;
-  await ensureFolder(app, folder);
-  const dateText = formatDate(date);
-  const title = `New goal ${dateText}`;
-  const path = `${folder}/${title}.md`;
-  let body = "";
-  try {
-    const template = config.template ? normalizeVaultPath(config.template) : "";
-    if (template && await adapter.exists(template)) {
-      const raw = await adapter.read(template);
-      body = stripFrontmatter(raw);
-    }
-  } catch {
-    body = "";
-  }
-  const frontmatter = [
-    "---",
-    "tags:",
-    ...schema.tags.map((tag) => `  - ${tag}`),
-    `${schema.startField}: ${dateText}`,
-    `${schema.endField}: ${dateText}`,
-    `color: ${schema.defaultColor}`,
-    `${schema.statusField}: ${schema.defaultStatusValue}`,
-    `${schema.typeField}: range`,
-    `${schema.showOnTimelineField}: true`,
-    `${schema.prerequisitesField}: []`,
-    `${schema.plannedEndField}:`,
-    "progress:",
-    `${schema.categoriesField}: []`,
-    "---",
-    "",
-    body.trim(),
-    ""
-  ].join("\n");
-  markComposed(path);
-  await adapter.write(path, frontmatter);
-  await emit(
-    createActivityEvent({
-      type: "note",
-      origin: "manual",
-      title: `Goal created: ${title}`,
-      path,
-      goalPath: path,
-      action: "created",
-      meta: {
-        [schema.startField]: dateText,
-        [schema.endField]: dateText,
-        [schema.statusField]: schema.defaultStatusValue
-      }
-    })
-  );
-  return path;
-}
-async function composeTask(app, date, folder, emit) {
-  const target = normalizeVaultPath(folder);
-  const adapter = app.vault.adapter;
-  await ensureFolder(app, target);
-  const dateText = formatDate(date);
-  const title = `Task ${dateText}`;
-  const path = `${target}/${title}.md`;
-  const content = [
-    "---",
-    "tags:",
-    "  - task",
-    `scheduled: ${dateText}`,
-    "status: open",
-    "---",
-    "",
-    ""
-  ].join("\n");
-  markComposed(path);
-  await adapter.write(path, content);
-  await emit(
-    createActivityEvent({
-      type: "task",
-      origin: "manual",
-      title: `Task created: ${title}`,
-      path,
-      action: "created",
-      meta: { scheduled: dateText }
-    })
-  );
-  return path;
-}
-async function composeNote(app, date, folder, emit) {
-  const target = normalizeVaultPath(folder);
-  const adapter = app.vault.adapter;
-  await ensureFolder(app, target);
-  const dateText = formatDate(date);
-  const title = `Note ${dateText}`;
-  const path = `${target}/${title}.md`;
-  const content = [
-    "---",
-    "tags:",
-    "  - note",
-    `created: ${dateText}`,
-    "---",
-    "",
-    ""
-  ].join("\n");
-  markComposed(path);
-  await adapter.write(path, content);
-  await emit(
-    createActivityEvent({
-      type: "note",
-      origin: "manual",
-      title: `Note created: ${title}`,
-      path,
-      action: "created",
-      meta: { created: dateText }
-    })
-  );
-  return path;
-}
-async function ensureFolder(app, folder) {
-  const adapter = app.vault.adapter;
-  const parts = folder.split("/");
-  let current = "";
-  for (const part of parts) {
-    current = current ? `${current}/${part}` : part;
-    if (!await adapter.exists(current)) {
-      await adapter.mkdir(current);
-    }
-  }
-}
-function formatDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-function stripFrontmatter(raw) {
-  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
-}
-var RECENTLY_COMPOSED;
-var init_compose = __esm({
-  "src/adapters/compose.ts"() {
-    "use strict";
-    init_activity();
-    init_paths();
-    RECENTLY_COMPOSED = /* @__PURE__ */ new Set();
   }
 });
 
@@ -2323,6 +2440,210 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian4 = require("obsidian");
+
+// src/adapters/activity-watch.ts
+init_activity();
+init_compose();
+init_paths();
+var DONE_STATUSES = /* @__PURE__ */ new Set([
+  "done",
+  "completed",
+  "complete",
+  "erledigt"
+]);
+var OPEN_STATUSES = /* @__PURE__ */ new Set([
+  "open",
+  "todo",
+  "in-progress",
+  "doing",
+  "offen"
+]);
+var DEFAULT_NOTE_DEBOUNCE_MS = 800;
+function statusSet(value, fallback) {
+  if (!value) {
+    return fallback;
+  }
+  const statuses = new Set(
+    value.split(/[,\n]+/).map((status) => status.trim().toLowerCase()).filter(Boolean)
+  );
+  return statuses.size > 0 ? statuses : fallback;
+}
+var ActivityWatcher = class {
+  app;
+  emit;
+  config;
+  taskStatuses = /* @__PURE__ */ new Map();
+  noteTimers = /* @__PURE__ */ new Map();
+  ready = false;
+  resolvedSeeded = false;
+  refs = [];
+  constructor(app, emit, config) {
+    this.app = app;
+    this.emit = emit;
+    this.config = typeof config === "function" ? config : () => config;
+  }
+  start() {
+    this.refs.push({
+      offref: (ref) => this.app.metadataCache.offref(ref),
+      ref: this.app.metadataCache.on("resolved", () => {
+        if (!this.resolvedSeeded) {
+          this.resolvedSeeded = true;
+          this.seedTasks();
+        }
+      })
+    });
+    this.app.workspace?.onLayoutReady?.(() => this.seedTasks());
+    this.refs.push({
+      offref: (ref) => this.app.metadataCache.offref(ref),
+      ref: this.app.metadataCache.on("changed", (file) => {
+        void this.handleTask(file);
+      })
+    });
+    this.refs.push({
+      offref: (ref) => this.app.vault.offref(ref),
+      ref: this.app.vault.on("modify", (file) => {
+        this.scheduleNote(file);
+      })
+    });
+    this.refs.push({
+      offref: (ref) => this.app.vault.offref(ref),
+      ref: this.app.vault.on("rename", (file, oldPath) => {
+        const status = this.taskStatuses.get(oldPath);
+        if (status !== void 0) {
+          this.taskStatuses.delete(oldPath);
+          this.taskStatuses.set(file.path, status);
+        }
+        this.cancelNote(oldPath);
+      })
+    });
+    this.refs.push({
+      offref: (ref) => this.app.vault.offref(ref),
+      ref: this.app.vault.on("delete", (file) => {
+        this.taskStatuses.delete(file.path);
+        this.cancelNote(file.path);
+      })
+    });
+  }
+  reload() {
+    this.taskStatuses.clear();
+    this.ready = false;
+    this.resolvedSeeded = false;
+    this.seedTasks();
+  }
+  stop() {
+    for (const entry of this.refs) {
+      entry.offref(entry.ref);
+    }
+    this.refs = [];
+    for (const timer of this.noteTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.noteTimers.clear();
+  }
+  seedTasks() {
+    const folder = normalizeVaultPath(this.config().taskFolder);
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (!isUnder(file.path, folder) || this.taskStatuses.has(file.path)) {
+        continue;
+      }
+      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const status = taskStatus(frontmatter);
+      if (status) {
+        this.taskStatuses.set(file.path, status);
+      }
+    }
+    this.ready = true;
+  }
+  async handleTask(file) {
+    if (!this.ready || !isUnder(file.path, this.config().taskFolder)) {
+      return;
+    }
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const status = taskStatus(frontmatter);
+    if (!status) {
+      return;
+    }
+    const previous = this.taskStatuses.get(file.path);
+    this.taskStatuses.set(file.path, status);
+    if (previous === void 0 || previous === status || wasRecentlyComposed(file.path)) {
+      return;
+    }
+    const done = statusSet(
+      this.config().taskDoneStatuses,
+      DONE_STATUSES
+    );
+    const open = statusSet(
+      this.config().taskOpenStatuses,
+      OPEN_STATUSES
+    );
+    if (done.has(status) && !done.has(previous)) {
+      await this.emit(
+        createActivityEvent({
+          type: "task",
+          origin: "tasks",
+          title: `Task completed: ${file.basename}`,
+          path: file.path,
+          action: "completed",
+          meta: { status_before: previous, status_after: status }
+        })
+      );
+      return;
+    }
+    if (open.has(status) && done.has(previous)) {
+      await this.emit(
+        createActivityEvent({
+          type: "task",
+          origin: "tasks",
+          title: `Task reopened: ${file.basename}`,
+          path: file.path,
+          action: "reopened",
+          meta: { status_before: previous, status_after: status }
+        })
+      );
+    }
+  }
+  scheduleNote(file) {
+    if (!file.path.endsWith(".md") || wasRecentlyComposed(file.path) || !isUnder(file.path, this.config().noteFolder) || isUnder(file.path, this.config().taskFolder) || isUnder(file.path, this.config().goalFolder)) {
+      return;
+    }
+    this.cancelNote(file.path);
+    const delay = this.config().noteDebounceMs ?? DEFAULT_NOTE_DEBOUNCE_MS;
+    const timer = setTimeout(() => {
+      this.noteTimers.delete(file.path);
+      void this.emit(
+        createActivityEvent({
+          type: "note",
+          origin: "core",
+          title: `Note edited: ${file.basename}`,
+          path: file.path,
+          action: "edited"
+        })
+      );
+    }, delay);
+    this.noteTimers.set(file.path, timer);
+  }
+  cancelNote(path) {
+    const timer = this.noteTimers.get(path);
+    if (timer !== void 0) {
+      clearTimeout(timer);
+      this.noteTimers.delete(path);
+    }
+  }
+};
+function taskStatus(frontmatter) {
+  const value = frontmatter?.status;
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+function isUnder(path, folder) {
+  const prefix = normalizeVaultPath(folder);
+  if (!prefix) {
+    return false;
+  }
+  const normalized = normalizeVaultPath(path);
+  return normalized === prefix || normalized.startsWith(`${prefix}/`);
+}
+
+// src/main.ts
 init_activity();
 
 // src/adapters/goal-watch.ts
@@ -2689,7 +3010,9 @@ var DEFAULT_SETTINGS = {
   noteFolder: "Notes",
   defaultZoom: "year",
   locale: "en-US",
-  statusAliases: ""
+  statusAliases: "",
+  taskDoneStatuses: "done, completed, complete, erledigt",
+  taskOpenStatuses: "open, todo, in-progress, doing, offen"
 };
 function goalConfigFromSettings(settings) {
   return {
@@ -2751,7 +3074,9 @@ function normalizeSettings(data) {
     noteFolder: normalizeVaultPath(String(stored.noteFolder ?? "")) || DEFAULT_SETTINGS.noteFolder,
     defaultZoom: zoom,
     locale: normalizeLocale(String(stored.locale ?? "")),
-    statusAliases: typeof stored.statusAliases === "string" ? stored.statusAliases : ""
+    statusAliases: typeof stored.statusAliases === "string" ? stored.statusAliases : "",
+    taskDoneStatuses: typeof stored.taskDoneStatuses === "string" ? stored.taskDoneStatuses : DEFAULT_SETTINGS.taskDoneStatuses,
+    taskOpenStatuses: typeof stored.taskOpenStatuses === "string" ? stored.taskOpenStatuses : DEFAULT_SETTINGS.taskOpenStatuses
   };
 }
 function normalizeLocale(value) {
@@ -2861,24 +3186,46 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
         persist();
       });
     });
+    new import_obsidian3.Setting(containerEl).setName("Task done statuses").setDesc(
+      "Status values that count as completed, separated by commas."
+    ).addText((text) => {
+      text.setValue(settings.taskDoneStatuses);
+      const persist = () => {
+        void this.host.updateSettings({
+          taskDoneStatuses: text.getValue()
+        });
+      };
+      text.inputEl.addEventListener("input", debounce(persist));
+      text.inputEl.addEventListener("blur", persist);
+    });
+    new import_obsidian3.Setting(containerEl).setName("Task open statuses").setDesc("Status values that count as open, separated by commas.").addText((text) => {
+      text.setValue(settings.taskOpenStatuses);
+      const persist = () => {
+        void this.host.updateSettings({
+          taskOpenStatuses: text.getValue()
+        });
+      };
+      text.inputEl.addEventListener("input", debounce(persist));
+      text.inputEl.addEventListener("blur", persist);
+    });
   }
   folderSetting(containerEl, name, desc, key, checkExists = true) {
     const setting = new import_obsidian3.Setting(containerEl).setName(name).setDesc(desc);
     setting.addText((text) => {
       text.setValue(this.host.getSettings()[key]);
-      const persist = () => {
+      const persist = (reloadWatcher = false) => {
         const value = (0, import_obsidian3.normalizePath)(text.getValue().trim());
         if (!value) {
           return "";
         }
         void this.host.updateSettings(
           { [key]: value },
-          { reloadWatcher: false }
+          { reloadWatcher }
         );
         return value;
       };
       const validate = () => {
-        const value = persist();
+        const value = persist(true);
         if (!value) {
           new import_obsidian3.Notice(`${name} cannot be empty`);
           text.setValue(this.host.getSettings()[key]);
@@ -2918,12 +3265,28 @@ init_definitions();
 var TimelinePlugin = class extends import_obsidian4.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   goalWatcher = null;
+  activityWatcher = null;
   async onload() {
     await this.loadSettings();
     await registerViews(this);
     registerCommands(this);
     this.goalWatcher = this.createWatcher();
     this.goalWatcher.start();
+    this.activityWatcher = new ActivityWatcher(
+      this.app,
+      async (event) => {
+        await this.recordActivity(event);
+        await refreshViews(this, ACTIVITY_VIEW.type);
+      },
+      () => ({
+        taskFolder: this.settings.taskFolder,
+        noteFolder: this.settings.noteFolder,
+        goalFolder: this.settings.goalFolder,
+        taskDoneStatuses: this.settings.taskDoneStatuses,
+        taskOpenStatuses: this.settings.taskOpenStatuses
+      })
+    );
+    this.activityWatcher.start();
     this.addSettingTab(new TimelineSettingTab(this.app, this));
   }
   getSettings() {
@@ -2945,13 +3308,35 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
     return activityLogPath(this.app, this.manifest.id);
   }
   async recordActivity(input) {
-    await appendActivityEvent(this.app, input, this.getActivityLogPath());
+    try {
+      await appendActivityEvent(
+        this.app,
+        input,
+        this.getActivityLogPath(),
+        (error) => this.reportActivityError(error)
+      );
+      this.activityErrorShown = false;
+    } catch (error) {
+      this.reportActivityError(error);
+    }
+  }
+  activityErrorShown = false;
+  reportActivityError(error) {
+    if (this.activityErrorShown) {
+      return;
+    }
+    this.activityErrorShown = true;
+    console.error(error);
+    new import_obsidian4.Notice(`Activity log write failed: ${String(error)}`);
   }
   async updateSettings(patch, options = {}) {
     this.settings = normalizeSettings({ ...this.settings, ...patch });
     await this.saveData(this.settings);
     if ("goalFolder" in patch && options.reloadWatcher !== false) {
       this.goalWatcher?.reload();
+    }
+    if ("taskFolder" in patch && options.reloadWatcher !== false) {
+      this.activityWatcher?.reload();
     }
     const zoom = "defaultZoom" in patch ? this.settings.defaultZoom : void 0;
     for (const definition of VIEW_DEFINITIONS) {
@@ -2977,6 +3362,8 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
   onunload() {
     this.goalWatcher?.stop();
     this.goalWatcher = null;
+    this.activityWatcher?.stop();
+    this.activityWatcher = null;
     for (const definition of VIEW_DEFINITIONS) {
       this.app.workspace.detachLeavesOfType(definition.type);
     }

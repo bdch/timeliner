@@ -17,6 +17,8 @@ export interface TimelineSettings {
   defaultZoom: Zoom;
   locale: string;
   statusAliases: string;
+  taskDoneStatuses: string;
+  taskOpenStatuses: string;
 }
 
 export const DEFAULT_SETTINGS: TimelineSettings = {
@@ -28,6 +30,8 @@ export const DEFAULT_SETTINGS: TimelineSettings = {
   defaultZoom: "year",
   locale: "en-US",
   statusAliases: "",
+  taskDoneStatuses: "done, completed, complete, erledigt",
+  taskOpenStatuses: "open, todo, in-progress, doing, offen",
 };
 
 export function goalConfigFromSettings(settings: TimelineSettings): GoalConfig {
@@ -127,6 +131,14 @@ export function normalizeSettings(
     locale: normalizeLocale(String(stored.locale ?? "")),
     statusAliases:
       typeof stored.statusAliases === "string" ? stored.statusAliases : "",
+    taskDoneStatuses:
+      typeof stored.taskDoneStatuses === "string"
+        ? stored.taskDoneStatuses
+        : DEFAULT_SETTINGS.taskDoneStatuses,
+    taskOpenStatuses:
+      typeof stored.taskOpenStatuses === "string"
+        ? stored.taskOpenStatuses
+        : DEFAULT_SETTINGS.taskOpenStatuses,
   };
 }
 

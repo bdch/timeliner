@@ -1,4 +1,5 @@
-import { Plugin } from "obsidian";
+import { Notice, Plugin } from "obsidian";
+import { ActivityWatcher } from "./adapters/activity-watch";
 import {
   activityLogPath,
   appendActivityEvent,
@@ -22,6 +23,7 @@ import { ACTIVITY_VIEW, VIEW_DEFINITIONS } from "./views/definitions";
 export default class TimelinePlugin extends Plugin {
   settings: TimelineSettings = { ...DEFAULT_SETTINGS };
   private goalWatcher: GoalWatcher | null = null;
+  private activityWatcher: ActivityWatcher | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -31,6 +33,22 @@ export default class TimelinePlugin extends Plugin {
 
     this.goalWatcher = this.createWatcher();
     this.goalWatcher.start();
+
+    this.activityWatcher = new ActivityWatcher(
+      this.app,
+      async (event) => {
+        await this.recordActivity(event);
+        await refreshViews(this, ACTIVITY_VIEW.type);
+      },
+      () => ({
+        taskFolder: this.settings.taskFolder,
+        noteFolder: this.settings.noteFolder,
+        goalFolder: this.settings.goalFolder,
+        taskDoneStatuses: this.settings.taskDoneStatuses,
+        taskOpenStatuses: this.settings.taskOpenStatuses,
+      }),
+    );
+    this.activityWatcher.start();
 
     this.addSettingTab(new TimelineSettingTab(this.app, this));
   }
@@ -60,7 +78,29 @@ export default class TimelinePlugin extends Plugin {
   }
 
   async recordActivity(input: ActivityEventInput): Promise<void> {
-    await appendActivityEvent(this.app, input, this.getActivityLogPath());
+    try {
+      await appendActivityEvent(
+        this.app,
+        input,
+        this.getActivityLogPath(),
+        (error) => this.reportActivityError(error),
+      );
+      this.activityErrorShown = false;
+    } catch (error) {
+      this.reportActivityError(error);
+    }
+  }
+
+  private activityErrorShown = false;
+
+  private reportActivityError(error: unknown): void {
+    if (this.activityErrorShown) {
+      return;
+    }
+
+    this.activityErrorShown = true;
+    console.error(error);
+    new Notice(`Activity log write failed: ${String(error)}`);
   }
 
   async updateSettings(
@@ -72,6 +112,10 @@ export default class TimelinePlugin extends Plugin {
 
     if ("goalFolder" in patch && options.reloadWatcher !== false) {
       this.goalWatcher?.reload();
+    }
+
+    if ("taskFolder" in patch && options.reloadWatcher !== false) {
+      this.activityWatcher?.reload();
     }
 
     const zoom =
@@ -104,6 +148,8 @@ export default class TimelinePlugin extends Plugin {
   onunload(): void {
     this.goalWatcher?.stop();
     this.goalWatcher = null;
+    this.activityWatcher?.stop();
+    this.activityWatcher = null;
 
     for (const definition of VIEW_DEFINITIONS) {
       this.app.workspace.detachLeavesOfType(definition.type);

@@ -77,6 +77,14 @@ One row per activity type, with the type color, the count, and a bar scaled to t
 
 An append-only record of a transition. Has a type, an action, an origin, a timestamp, a title, and an optional `goalPath`.
 
+## Activity log
+
+A JSONL file at `.obsidian/plugins/<plugin-id>/activity-log.jsonl`. One event per line. Fields: `id`, `timestamp`, `type`, `origin`, `title`, `path`, `goalPath`, `excerpt`, `changes`, `action`, `reason`, `meta`. The active log rotates at 1 MB into `activity-log.<timestamp>.jsonl`, keeping the newest three archives. Malformed lines are skipped on read.
+
+## Emitter
+
+Writes an event into the activity log. Writes `action` directly; legacy `reason` codes are normalized on read. The action set is closed: `created`, `edited`, `completed`, `killed`, `reopened`, `reached`, `replanned`, `status-changed`, `captured`.
+
 ## Action
 
 The transition recorded by an event: `created`, `edited`, `completed`, `killed`, `reopened`, `reached`, `replanned`, `status-changed`, or `captured`. It comes from the emitter that observed the transition.

@@ -26,6 +26,13 @@ async function countRows(): Promise<number> {
   });
 }
 
+async function waitForText(needle: string): Promise<void> {
+  await browser.waitUntil(
+    async () => (await activityView().getText()).includes(needle),
+    { timeout: 10_000, timeoutMsg: `Missing activity text: ${needle}` },
+  );
+}
+
 async function countGroups(selector: string): Promise<number> {
   return browser.execute((css) => {
     const view = document.querySelector(
@@ -184,6 +191,12 @@ describe("Activity view in a real vault", () => {
     });
 
     await saveScreenshot("activity-filtered-folder.png");
+
+    await select.selectByAttribute("value", "");
+    await browser.waitUntil(async () => (await countRows()) === 3, {
+      timeout: 5000,
+      timeoutMsg: "Activity folder filter reset did not apply",
+    });
   });
 
   it("changes zoom", async () => {
@@ -240,5 +253,52 @@ describe("Activity view in a real vault", () => {
     );
 
     await saveScreenshot("activity-after-compose.png");
+  });
+
+  it("logs task and note changes without external plugins", async () => {
+    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await expect(activityView()).toBeDisplayed();
+
+    await browser.executeObsidian(async ({ app, obsidian }) => {
+      const file = app.vault.getAbstractFileByPath(
+        "TaskNotes/Tasks/Beispieltask.md",
+      );
+      if (!(file instanceof obsidian.TFile)) {
+        throw new Error("Missing task fixture");
+      }
+      await app.vault.process(file, (data) =>
+        data.replace("status: open", "status: done"),
+      );
+    });
+
+    await waitForText("Task completed");
+
+    await browser.executeObsidian(async ({ app, obsidian }) => {
+      const file = app.vault.getAbstractFileByPath(
+        "TaskNotes/Tasks/Beispieltask.md",
+      );
+      if (!(file instanceof obsidian.TFile)) {
+        throw new Error("Missing task fixture");
+      }
+      await app.vault.process(file, (data) =>
+        data.replace("status: done", "status: open"),
+      );
+    });
+
+    await waitForText("Task reopened");
+
+    await browser.executeObsidian(async ({ app }) => {
+      if (!app.vault.getAbstractFileByPath("Notes")) {
+        await app.vault.createFolder("Notes");
+      }
+
+      const file = await app.vault.create(
+        "Notes/Producer.md",
+        "# Producer\n",
+      );
+      await app.vault.append(file, "\nchanged");
+    });
+
+    await waitForText("Note edited");
   });
 });

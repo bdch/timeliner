@@ -9,6 +9,7 @@ import {
   filterActivityEvents,
   loadActivityEvents,
   parseActivityEvent,
+  rotateActivityLog,
 } from "../src/adapters/activity.ts";
 import {
   activityGroups,
@@ -23,6 +24,7 @@ function makeApp() {
   const dirs = new Set();
 
   return {
+    files,
     vault: {
       configDir: ".obsidian",
       adapter: {
@@ -40,6 +42,27 @@ function makeApp() {
         },
         async append(path, data) {
           files.set(path, (files.get(path) ?? "") + data);
+        },
+        async stat(path) {
+          if (!files.has(path)) {
+            throw new Error("ENOENT");
+          }
+          return { size: files.get(path).length };
+        },
+        async rename(oldPath, newPath) {
+          files.set(newPath, files.get(oldPath));
+          files.delete(oldPath);
+        },
+        async remove(path) {
+          files.delete(path);
+        },
+        async list(directory) {
+          return {
+            files: [...files.keys()].filter((path) =>
+              path.startsWith(`${directory}/`),
+            ),
+            folders: [],
+          };
         },
       },
     },
@@ -146,6 +169,122 @@ test("deduplicates identical ids and sorts by timestamp then id", async () => {
     ["a", "b"],
   );
   assert.equal(events[1].title, "B");
+});
+
+test("rotates the log when it exceeds the size limit", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  await app.vault.adapter.append(path, "x".repeat(20));
+  const archive = await rotateActivityLog(app, path, 10);
+
+  assert.ok(archive?.includes("activity-log."));
+  assert.equal(await app.vault.adapter.exists(path), false);
+  assert.equal(await app.vault.adapter.exists(archive), true);
+});
+
+test("concurrent rotations keep a single archive", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  await app.vault.adapter.append(path, "x".repeat(20));
+  const archives = await Promise.all([
+    rotateActivityLog(app, path, 10),
+    rotateActivityLog(app, path, 10),
+  ]);
+
+  assert.equal(archives.filter(Boolean).length, 1);
+  assert.equal(
+    [...app.files.keys()].filter((file) =>
+      file.includes("activity-log."),
+    ).length,
+    1,
+  );
+});
+
+test("keeps only the newest archives after rotation", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  for (const stamp of [1, 2, 3, 4]) {
+    await app.vault.adapter.append(
+      path.replace(/\.jsonl$/, `.${stamp}.jsonl`),
+      "old\n",
+    );
+  }
+
+  await app.vault.adapter.append(path, "x".repeat(20));
+  await rotateActivityLog(app, path, 10);
+
+  const archives = [...app.files.keys()].filter((file) =>
+    /activity-log\.\d+(-[0-9]+)?\.jsonl$/.test(file),
+  );
+  assert.equal(archives.length, 3);
+});
+
+test("loads events from rotated logs", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const archive = path.replace(/\.jsonl$/, ".1000.jsonl");
+
+  await app.vault.adapter.append(
+    archive,
+    `${JSON.stringify({ id: "old", timestamp: 1, type: "note", origin: "core", title: "Old" })}\n`,
+  );
+  await app.vault.adapter.append(
+    path,
+    `${JSON.stringify({ id: "new", timestamp: 2, type: "note", origin: "core", title: "New" })}\n`,
+  );
+
+  const events = await loadActivityEvents(app, path);
+  assert.deepEqual(
+    events.map((event) => event.id),
+    ["old", "new"],
+  );
+});
+
+test("appends after a truncated line without merging", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  await app.vault.adapter.append(path, '{"id":"broken"');
+  const event = await appendActivityEvent(
+    app,
+    { type: "note", origin: "core", title: "Recovered" },
+    path,
+  );
+
+  const raw = await app.vault.adapter.read(path);
+  assert.equal(raw.split(/\r?\n/).filter(Boolean).length, 2);
+
+  const events = await loadActivityEvents(app, path);
+  assert.deepEqual(
+    events.map((loaded) => loaded.id),
+    [event.id],
+  );
+});
+
+test("orders same-stamp archives by suffix", async () => {
+  const app = makeApp();
+  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+
+  for (const suffix of ["", "-1", "-2", "-3"]) {
+    await app.vault.adapter.append(
+      path.replace(/\.jsonl$/, `.100${suffix}.jsonl`),
+      "old\n",
+    );
+  }
+
+  await app.vault.adapter.append(path, "x".repeat(20));
+  await rotateActivityLog(app, path, 10);
+
+  const archives = [...app.files.keys()].filter((file) =>
+    /activity-log\.\d+(-[0-9]+)?\.jsonl$/.test(file),
+  );
+  assert.equal(archives.length, 3);
+  assert.ok(!archives.some((file) => file.endsWith("100.jsonl")));
+  assert.ok(!archives.some((file) => file.endsWith("100-1.jsonl")));
+  assert.ok(archives.some((file) => file.endsWith("100-3.jsonl")));
 });
 
 test("new ids are derived from timestamp plus suffix", () => {

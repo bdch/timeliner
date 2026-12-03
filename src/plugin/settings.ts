@@ -146,6 +146,40 @@ export class TimelineSettingTab extends PluginSettingTab {
           persist();
         });
       });
+
+    new Setting(containerEl)
+      .setName("Task done statuses")
+      .setDesc(
+        "Status values that count as completed, separated by commas.",
+      )
+      .addText((text) => {
+        text.setValue(settings.taskDoneStatuses);
+
+        const persist = (): void => {
+          void this.host.updateSettings({
+            taskDoneStatuses: text.getValue(),
+          });
+        };
+
+        text.inputEl.addEventListener("input", debounce(persist));
+        text.inputEl.addEventListener("blur", persist);
+      });
+
+    new Setting(containerEl)
+      .setName("Task open statuses")
+      .setDesc("Status values that count as open, separated by commas.")
+      .addText((text) => {
+        text.setValue(settings.taskOpenStatuses);
+
+        const persist = (): void => {
+          void this.host.updateSettings({
+            taskOpenStatuses: text.getValue(),
+          });
+        };
+
+        text.inputEl.addEventListener("input", debounce(persist));
+        text.inputEl.addEventListener("blur", persist);
+      });
   }
 
   private folderSetting(
@@ -160,7 +194,7 @@ export class TimelineSettingTab extends PluginSettingTab {
     setting.addText((text) => {
       text.setValue(this.host.getSettings()[key]);
 
-      const persist = (): string => {
+      const persist = (reloadWatcher = false): string => {
         const value = normalizePath(text.getValue().trim());
 
         if (!value) {
@@ -169,13 +203,13 @@ export class TimelineSettingTab extends PluginSettingTab {
 
         void this.host.updateSettings(
           { [key]: value },
-          { reloadWatcher: false },
+          { reloadWatcher },
         );
         return value;
       };
 
       const validate = (): string => {
-        const value = persist();
+        const value = persist(true);
 
         if (!value) {
           new Notice(`${name} cannot be empty`);
