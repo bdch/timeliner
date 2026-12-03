@@ -165,7 +165,7 @@ function renderTimelineRow(parent: HTMLElement, row: TimelineRow): void {
 
 const LANE_STEP = 16;
 const SPAN_WIDTH = 10;
-const ANCHOR_SIZE = 22;
+export const ANCHOR_SIZE = 22;
 const SPAN_LEFT = 5;
 const CARD_GAP = 4;
 

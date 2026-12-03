@@ -254,12 +254,14 @@
 .ote-span {
   position: absolute;
   width: 10px;
+  z-index: 1;
   background: var(--ote-color, var(--text-muted));
   border-radius: 5px;
 }
 
 .ote-span.is-point {
   border-radius: 50%;
+  z-index: 2;
   box-shadow: 0 0 0 3px var(--background-primary);
 }
 
@@ -289,6 +291,7 @@
 
 .ote-span-card {
   position: absolute;
+  z-index: 3;
   max-width: calc(100% - 48px);
   padding: 8px 12px;
   border: 1px solid var(--background-modifier-border);

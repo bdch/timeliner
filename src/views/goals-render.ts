@@ -1,18 +1,19 @@
-import type { GoalColor, TimelineSpan } from "../adapters/goals";
-import { goalConflicts } from "../adapters/goals";
+import type { GoalColor, TimelineSpan } from "../adapters/goals.ts";
+import { goalConflicts } from "../adapters/goals.ts";
 import type { ActivityEvent } from "../adapters/activity";
 import {
+  ANCHOR_SIZE,
   assignLanes,
   createSpanTimeline,
   type TimelineSpanRow,
-} from "../engine/render";
+} from "../engine/render.ts";
 import {
   addZoom,
   formatBucketLabel,
   generateBuckets,
   startOf,
   type Zoom,
-} from "../engine/time-axis";
+} from "../engine/time-axis.ts";
 import { UI_TEXT, goalStatusLabel } from "../engine/strings.ts";
 
 const PX_PER_BUCKET: Record<Zoom, number> = {

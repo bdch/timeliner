@@ -57,8 +57,8 @@ test("both views consume the shared engine", async () => {
   assert.match(goalsView, /from "\.\/goals-render"/);
 
   const goalsRender = await read("goals-render.ts");
-  assert.match(goalsRender, /from "\.\.\/engine\/render"/);
-  assert.match(goalsRender, /from "\.\.\/engine\/time-axis"/);
+  assert.match(goalsRender, /from "\.\.\/engine\/render(\.ts)?"/);
+  assert.match(goalsRender, /from "\.\.\/engine\/time-axis(\.ts)?"/);
 
   const activityView = await read("activity-view.ts");
   assert.match(activityView, /from "\.\.\/engine\/render"/);
