@@ -2,7 +2,7 @@
 
 Goals and Activity views on one vertical timeline.
 
-![Goals view](docs/screenshots/goals-view.png)
+![Goals view](docs/screenshots/goals-view-2026-12.png)
 
 ## Highlights
 
@@ -62,7 +62,7 @@ showOnTimeline: true
 
 ## The Goals view
 
-![Goals view with filters](docs/screenshots/goals-view.png)
+![Goals view with filters](docs/screenshots/goals-view-2026-12.png)
 
 The rail runs from the earliest goal to the latest. Each card shows:
 
@@ -89,13 +89,13 @@ Use `Day | Week | Month | Year`. The default zoom is configurable. Zoom changes 
 
 Click an empty spot on the axis to create a goal at that date. The new goal uses the configured goal folder and template.
 
-![Creating a goal](docs/screenshots/goals-create.png)
+![Creating a goal](docs/screenshots/goals-create-2026-12.png)
 
 ### Event lane
 
 Turn **Events: on** to show goal-related events below the spans.
 
-![Goal event lane](docs/screenshots/goals-event-lane.png)
+![Goal event lane](docs/screenshots/goals-event-lane-2026-12.png)
 
 ## The Activity view
 
