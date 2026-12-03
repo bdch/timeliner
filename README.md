@@ -2,23 +2,192 @@
 
 Goals and Activity views on one vertical timeline.
 
-## Views
+![Goals view](docs/screenshots/goals-view.png)
 
-- **Goals**: vertical spans from goal frontmatter, with status, color, category, and lane filters.
-- **Activity**: an append-only event timeline with a heatmap, type bars, and a folder filter.
+## Highlights
 
-## Setup
+- Goals as vertical spans with status color, planned end marker, and conflict markers.
+- Activity as an append-only event timeline with month and day groups.
+- Status, color, and category filters on Goals.
+- Type, folder, and zoom controls on Activity.
+- Built-in watchers for goal changes, task completion, task reopening, and note edits.
+- Append-only JSONL log with rotation and archive retention.
+- Configurable folders, template, locale, status aliases, and task status values.
 
-A note becomes a goal when it has:
+## Installation
 
-- tags `goal` and `timeline`
-- `showOnTimeline: true`
-- a valid `start-date`
-- an optional `end-date`, `plan-ende`, `type`, `status`, `color`, `categories`, `voraussetzungen`
+### Manual install
 
-Default goal folder: `Ziele`. The folder, template, task folder, note folder, zoom, locale, status aliases, and task done/open status sets are configurable in the plugin settings.
+1. Download `main.js`, `manifest.json`, and `styles.css` from a release.
+2. Create `.obsidian/plugins/obisidian-timeline/` in your vault.
+3. Copy the three files into that folder.
+4. Enable **Timeline Engine** in **Settings → Community plugins**.
 
-Status values: `geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. English aliases (`planned`, `active`, `achieved`, `at-risk`, `abandoned`) map to the same colors. Unknown values stay visible with their raw text and a red accent.
+The plugin folder must match the `id` in `manifest.json`. The current id is `obisidian-timeline`.
+
+### From source
+
+```bash
+npm install
+npm run build
+```
+
+Copy `main.js`, `manifest.json`, and `styles.css` into `.obsidian/plugins/obisidian-timeline/`.
+
+A Community directory release is not published yet. See [issue #17](https://git.bdch1.de/bdch/obisidian-timeline/issues/17) for the remaining release steps.
+
+## Quick start
+
+1. Create a goal note in `Ziele/` with the frontmatter below.
+2. Open the command palette and run **Open Goals timeline**.
+3. Run **Open Activity timeline** for the event view.
+
+```yaml
+---
+tags:
+  - goal
+  - timeline
+start-date: 2026-01-01
+end-date: 2026-12-31
+plan-ende: 2026-11-30
+type: range
+status: aktiv
+categories:
+  - "[[Career]]"
+voraussetzungen:
+  - "[[Goal A]]"
+showOnTimeline: true
+---
+```
+
+## The Goals view
+
+![Goals view with filters](docs/screenshots/goals-view.png)
+
+The rail runs from the earliest goal to the latest. Each card shows:
+
+- an eyebrow with the status
+- the note title
+- the date range
+- a deviation in days when an achieved goal has an `end-date` and a `plan-ende`
+
+Overlapping goals get separate lanes. A marker on the rail shows the planned end.
+
+### Filters
+
+- **Status**: Planned, Active, Achieved, At risk, Abandoned, Unknown.
+- **Color**: Gray, Blue, Green, Orange, Red.
+- **Category**: values from the `categories` frontmatter.
+
+Filters combine with AND. Hidden goals do not occupy lanes. The empty state is `No goals on the timeline yet.`
+
+### Zoom
+
+Use `Day | Week | Month | Year`. The default zoom is configurable. Zoom changes bucket labels and span positions, not the underlying dates.
+
+### Create a goal
+
+Click an empty spot on the axis to create a goal at that date. The new goal uses the configured goal folder and template.
+
+![Creating a goal](docs/screenshots/goals-create.png)
+
+### Event lane
+
+Turn **Events: on** to show goal-related events below the spans.
+
+![Goal event lane](docs/screenshots/goals-event-lane.png)
+
+## The Activity view
+
+![Activity view](docs/screenshots/activity-view.png)
+
+The Activity view has three parts:
+
+- **Timeline**: events grouped by month and day, newest first. `Today` marks the current day.
+- **Sidebar**: a 10 week heatmap, by-type bars, and a folder dropdown.
+- **Controls**: type chips, zoom segments, and compose buttons.
+
+### Type filters
+
+- All
+- Notes
+- Tasks
+- Captures
+- Canvas & snippets
+
+The sidebar follows the folder filter only. Changing a type chip does not zero the bars.
+
+![Filtering by task](docs/screenshots/activity-type-filter.png)
+
+### Folder filter
+
+The folder dropdown lists the top-level folders seen in the event log. The filter matches that folder exactly, so `Notes` does not match `Notes Archive`.
+
+### Zoom
+
+Use `Day | Week | Month | Year`. The Activity view starts at Week.
+
+### Compose from the view
+
+**New note** and **New task** create a note in the configured folders and log the event.
+
+![Composing a note and a task](docs/screenshots/activity-compose.png)
+
+## Goal frontmatter
+
+| Field | Required | Meaning |
+|---|---|---|
+| `tags` | yes | Must include `goal` and `timeline`. |
+| `showOnTimeline` | yes | `true` adds the note to the timeline. |
+| `start-date` | yes | Start of the span. |
+| `end-date` | no | End of the span. A point goal keeps `start-date`. |
+| `plan-ende` | no | Planned end marker. |
+| `type` | no | `range` or `point`. |
+| `status` | no | `geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. |
+| `categories` | no | List of categories for the category filter. |
+| `voraussetzungen` | no | List of prerequisite goal links. |
+| `color` | no | Accepted for compatibility. The accent follows `status`. |
+
+English status aliases map to the same values:
+
+| Alias | Status | Accent |
+|---|---|---|
+| `planned` | `geplant` | Gray |
+| `active` | `aktiv` | Blue |
+| `achieved` | `erreicht` | Green |
+| `at-risk` | `gefährdet` | Orange |
+| `abandoned` | `verworfen` | Gray |
+| unknown value | `unknown` | Red, raw text stays visible |
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Show event lane in Goals | off | Renders goal events below the spans. |
+| Goal folder | `Ziele` | Folder scanned for goal notes. |
+| Goal template | `Templates/Ziel Template.md` | Template body copied into new goals. |
+| Task folder | `TaskNotes/Tasks` | Folder for composed tasks and the task watcher. |
+| Note folder | `Notes` | Folder for composed notes and the note watcher. |
+| Goals zoom | `Year` | Default zoom for the Goals view. |
+| Date locale | `en-US` | Locale for month and day labels. |
+| Status aliases | empty | Custom status values mapped to a canonical status, for example `wip=aktiv`. |
+| Task done statuses | `done, completed, complete, erledigt` | Values that count as a completed task. |
+| Task open statuses | `open, todo, in-progress, doing, offen` | Values that count as an open task. |
+
+Text settings save on blur and after a short input pause. Missing paths show a notice. Empty folder fields are rejected.
+
+## Commands
+
+| Command | Action |
+|---|---|
+| Open Goals timeline | Opens or focuses the Goals view. |
+| Open Activity timeline | Opens or focuses the Activity view. |
+| Refresh Activity timeline | Reloads the event log. |
+| Create goal at today | Creates a goal in the configured folder. |
+| Create task at today | Creates a task in the configured folder. |
+| Create note at today | Creates a note in the configured folder. |
+
+The ribbon has one icon for each view.
 
 ## Activity log
 
@@ -37,29 +206,70 @@ Each line is one event:
 | `goalPath` | string | Goal path, optional. |
 | `excerpt` | string | Short text, optional. |
 | `changes` | number | Change count, optional. |
-| `action` | string | Closed action set, see below. |
+| `action` | string | Closed action set. |
 | `reason` | string | Free text. Legacy action codes normalize to `action` on read. |
 | `meta` | object | String, number, or boolean values. |
 
 Actions: `created`, `edited`, `completed`, `killed`, `reopened`, `reached`, `replanned`, `status-changed`, `captured`.
 
-Legacy reasons such as `task-completed` or `goal-replanned` are normalized to the matching action on read. New emitters should write `action` directly.
+Legacy reasons such as `task-completed` or `goal-replanned` normalize to the matching action on read. New emitters should write `action` directly.
 
-## Producers
+### Producers
 
 The plugin logs:
 
 - goal frontmatter changes through the goal watcher
-- task completion and reopening through the task watcher (configurable done/open status sets)
-- note edits through the note watcher (note folder, with goal and task folders excluded)
+- task completion and reopening through the task watcher
+- note edits through the note watcher
 - composed goals, tasks, and notes
-- sample events from the demo command
 
-Other plugins can append events by writing the same JSONL shape to the activity log. Keep the log append-only.
+The task watcher reads the configured task folder. The note watcher reads the configured note folder and excludes the goal and task folders. Note edits are debounced.
 
-## Log lifecycle
+### Append from another plugin
 
-When the active log exceeds 1 MB it is renamed to `activity-log.<timestamp>.jsonl` and a new active log starts. The newest three archives are kept and read with the active log. Malformed lines are skipped. Write failures surface as a notice.
+Write one JSON object per line to the activity log, keep the append-only order, and include at least `id`, `timestamp`, `type`, `origin`, `title`, and `action`.
+
+```json
+{"id":"my-plugin-1","timestamp":1764600000000,"type":"note","origin":"my-plugin","title":"Imported highlight","path":"Notes/Page.md","action":"captured"}
+```
+
+### Rotation and recovery
+
+The active log rotates at 1 MB into `activity-log.<timestamp>.jsonl`. The newest three archives are kept. Malformed lines are skipped. A truncated final line does not swallow the next event. Write failures surface as a notice.
+
+## Troubleshooting
+
+**A goal does not appear**
+
+- Check tags `goal` and `timeline`.
+- Check `showOnTimeline: true`.
+- Check a valid `start-date`.
+- Check the goal folder setting.
+- A `Goal skipped: <path> (<field>)` notice names the broken field.
+
+**A status shows raw text and red**
+
+- Add an alias under **Status aliases**, for example `wip=aktiv`.
+- Save with blur or wait for the input pause.
+
+**Activity stays empty**
+
+- Check the event log path for the current plugin id.
+- Check the task and note folder settings.
+- Task events need a status change in the configured done/open sets.
+- Note events need a save in the configured note folder.
+- Check the folder and type filters.
+
+**The event lane hides events**
+
+- Turn **Events: off** back on.
+- Check the goal path on the event.
+
+**The log is large**
+
+- The active log is capped at 1 MB.
+- Older archives beyond the newest three are pruned.
+- Export the log before a release or a vault migration if you need the full history.
 
 ## Development
 
@@ -67,3 +277,9 @@ When the active log exceeds 1 MB it is renamed to `activity-log.<timestamp>.json
 - `npm run test:ui`
 - `npm run test:e2e`
 - `npm run typecheck:tests`
+
+The repository is `https://git.bdch1.de/bdch/obisidian-timeline`.
+
+## License
+
+MIT.
