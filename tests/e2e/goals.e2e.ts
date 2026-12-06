@@ -76,10 +76,10 @@ describe("Goals view in a real vault", () => {
       .$$(".ote-span-card .ote-card-title")
       .map((card) => card.getText());
     assert.deepEqual(titles, [
-      "Beispielziel - Studium",
-      "Beispielziel - Punkt",
-      "Beispielziel - Nebenjob",
-      "Beispielziel - Auswandern",
+      "Example goal - Studies",
+      "Example goal - Point",
+      "Example goal - Side job",
+      "Example goal - Emigrate",
     ]);
 
     assert.equal(await countConflictMarkers(), 1);
@@ -110,7 +110,7 @@ describe("Goals view in a real vault", () => {
       timeout: 10_000,
       timeoutMsg: "Status filter did not apply",
     });
-    await expect(goalsView().$(".ote-span-card")).toHaveText(/Punkt/);
+    await expect(goalsView().$(".ote-span-card")).toHaveText(/Point/);
 
     const lane = await browser.execute(() => {
       const span = document.querySelector(
@@ -126,7 +126,7 @@ describe("Goals view in a real vault", () => {
       timeout: 10_000,
       timeoutMsg: "Color filter did not apply",
     });
-    await expect(goalsView().$(".ote-span-card")).toHaveText(/Studium/);
+    await expect(goalsView().$(".ote-span-card")).toHaveText(/Studies/);
 
     await color.selectByVisibleText("All colors");
     await category.selectByVisibleText("University");
@@ -202,13 +202,13 @@ describe("Goals view in a real vault", () => {
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
-        "Ziele/Beispielziel - Punkt.md",
+        "Goals/Example goal - Point.md",
       );
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing point goal fixture");
       }
       await app.vault.process(file, (data) =>
-        data.replace("status: erreicht", "status: verworfen"),
+        data.replace("status: achieved", "status: abandoned"),
       );
     });
 
@@ -281,19 +281,19 @@ describe("Goals view in a real vault", () => {
     await openFromCommandPalette();
 
     const pointCard = goalsView().$(
-      '.ote-span-card[data-id="Ziele/Beispielziel - Punkt.md"]',
+      '.ote-span-card[data-id="Goals/Example goal - Point.md"]',
     );
     await expect(pointCard).toHaveText(/Achieved/i);
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
-        "Ziele/Beispielziel - Punkt.md",
+        "Goals/Example goal - Point.md",
       );
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing point goal fixture");
       }
       await app.vault.process(file, (data) =>
-        data.replace("status: erreicht", "status: verworfen"),
+        data.replace("status: achieved", "status: abandoned"),
       );
     });
 
@@ -308,7 +308,7 @@ describe("Goals view in a real vault", () => {
     await saveScreenshot("goals-status-changed.png");
   });
 
-  it("uses a custom goal folder and English status values", async () => {
+  it("uses a custom goal folder and English status alias", async () => {
     try {
       const savedFolder = await browser.executeObsidian(async ({ app }) => {
         const plugins = (
@@ -329,17 +329,17 @@ describe("Goals view in a real vault", () => {
 
         const plugin = plugins.plugins["obisidian-timeline"]!;
         await plugin.updateSettings({
-          goalFolder: "Goals",
-          statusAliases: "wip=aktiv",
+          goalFolder: "Objectives",
+          statusAliases: "wip=active",
         });
         const data = await plugin.loadData();
 
-        if (!app.vault.getAbstractFileByPath("Goals")) {
-          await app.vault.createFolder("Goals");
+        if (!app.vault.getAbstractFileByPath("Objectives")) {
+          await app.vault.createFolder("Objectives");
         }
 
         await app.vault.create(
-          "Goals/Custom.md",
+          "Objectives/Custom.md",
           [
             "---",
             "tags:",
@@ -358,12 +358,14 @@ describe("Goals view in a real vault", () => {
         return data?.goalFolder;
       });
 
-      assert.equal(savedFolder, "Goals");
+      assert.equal(savedFolder, "Objectives");
 
       await browser.waitUntil(
         async () =>
           browser.executeObsidian(async ({ app }) => {
-            const file = app.vault.getAbstractFileByPath("Goals/Custom.md");
+            const file = app.vault.getAbstractFileByPath(
+              "Objectives/Custom.md",
+            );
             return file
               ? Boolean(
                   app.metadataCache.getFileCache(file as never)?.frontmatter,
@@ -376,13 +378,19 @@ describe("Goals view in a real vault", () => {
       await openFromCommandPalette();
 
       const card = goalsView().$(
-        '.ote-span-card[data-id="Goals/Custom.md"]',
+        '.ote-span-card[data-id="Objectives/Custom.md"]',
       );
       await expect(card).toExist();
       const text = await card.getText();
       assert.match(text, /Custom/);
       assert.match(text, /^ACTIVE$/m);
       assert.doesNotMatch(text, /WIP|Unknown|paused/i);
+
+      await expect(
+        goalsView().$(
+          '.ote-span-card[data-id="Goals/Example goal - Studies.md"]',
+        ),
+      ).not.toExist();
     } finally {
       await browser.executeObsidian(async ({ app }) => {
         const plugins = (
@@ -401,11 +409,121 @@ describe("Goals view in a real vault", () => {
         ).plugins;
 
         await plugins.plugins["obisidian-timeline"]!.updateSettings({
-          goalFolder: "Ziele",
+          goalFolder: "Goals",
           statusAliases: "",
         });
 
-        const file = app.vault.getAbstractFileByPath("Goals/Custom.md");
+        const file = app.vault.getAbstractFileByPath("Objectives/Custom.md");
+        if (file) {
+          await app.vault.delete(file);
+        }
+      });
+    }
+  });
+
+  it("keeps a legacy Ziele vault when no settings were saved", async () => {
+    try {
+      await browser.executeObsidian(async ({ app }) => {
+      const id = "obisidian-timeline";
+      const manager = (
+        app as unknown as {
+          plugins: {
+            plugins: Record<string, { loadSettings(): Promise<void> }>;
+          };
+        }
+      ).plugins;
+
+      try {
+        await app.vault.adapter.remove(
+          `${app.vault.configDir}/plugins/${id}/data.json`,
+        );
+      } catch {
+        // No saved settings.
+      }
+
+      if (!app.vault.getAbstractFileByPath("Ziele")) {
+        await app.vault.createFolder("Ziele");
+      }
+
+      const existing = app.vault.getAbstractFileByPath("Ziele/Legacy.md");
+      if (existing) {
+        await app.vault.delete(existing);
+      }
+
+      await app.vault.create(
+        "Ziele/Legacy.md",
+        [
+          "---",
+          "tags:",
+          "  - goal",
+          "  - timeline",
+          "start-date: 2026-01-01",
+          "end-date: 2026-12-31",
+          "status: aktiv",
+          "type: range",
+          "showOnTimeline: true",
+          "---",
+          "",
+        ].join("\n"),
+      );
+
+      await manager.plugins[id]!.loadSettings();
+    });
+
+    const folder = await browser.executeObsidian(async ({ app }) => {
+      const manager = (
+        app as unknown as {
+          plugins: {
+            plugins: Record<string, { settings?: { goalFolder?: string } }>;
+          };
+        }
+      ).plugins;
+      return manager.plugins["obisidian-timeline"]?.settings?.goalFolder ?? null;
+    });
+
+    assert.equal(folder, "Ziele");
+
+    await browser.waitUntil(
+      async () =>
+        browser.executeObsidian(async ({ app }) => {
+          const file = app.vault.getAbstractFileByPath("Ziele/Legacy.md");
+          return file
+            ? Boolean(
+                app.metadataCache.getFileCache(file as never)?.frontmatter,
+              )
+            : false;
+        }),
+      { timeout: 10_000, timeoutMsg: "Legacy goal metadata not resolved" },
+    );
+
+    await openFromCommandPalette();
+
+      const card = goalsView().$('.ote-span-card[data-id="Ziele/Legacy.md"]');
+      await expect(card).toExist();
+      assert.match(await card.getText(), /^ACTIVE$/m);
+    } finally {
+      await browser.executeObsidian(async ({ app }) => {
+        const manager = (
+          app as unknown as {
+            plugins: {
+              plugins: Record<
+                string,
+                {
+                  updateSettings(
+                    patch: Record<string, unknown>,
+                  ): Promise<void>;
+                }
+              >;
+            };
+          }
+        ).plugins;
+
+        await manager.plugins["obisidian-timeline"]!.updateSettings({
+          goalFolder: "Goals",
+          statusAliases: "",
+        });
+
+        const file = app.vault.getAbstractFileByPath("Ziele/Legacy.md");
         if (file) {
           await app.vault.delete(file);
         }

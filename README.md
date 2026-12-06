@@ -38,7 +38,7 @@ A Community directory release is not published yet. See [issue #17](https://git.
 
 ## Quick start
 
-1. Create a goal note in `Ziele/` with the frontmatter below.
+1. Create a goal note in `Goals/` with the frontmatter below.
 2. Open the command palette and run **Open Goals timeline**.
 3. Run **Open Activity timeline** for the event view.
 
@@ -51,7 +51,7 @@ start-date: 2026-01-01
 end-date: 2026-12-31
 plan-ende: 2026-11-30
 type: range
-status: aktiv
+status: active
 categories:
   - "[[Career]]"
 voraussetzungen:
@@ -59,6 +59,8 @@ voraussetzungen:
 showOnTimeline: true
 ---
 ```
+
+The frontmatter field names `plan-ende` and `voraussetzungen` are the stored contract. Keep them in existing notes, even in an English vault.
 
 ## The Goals view
 
@@ -143,38 +145,52 @@ Use `Day | Week | Month | Year`. The Activity view starts at Week.
 | `end-date` | no | End of the span. A point goal keeps `start-date`. |
 | `plan-ende` | no | Planned end marker. |
 | `type` | no | `range` or `point`. |
-| `status` | no | `geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. |
+| `status` | no | `planned`, `active`, `achieved`, `at-risk`, `abandoned`. |
 | `categories` | no | List of categories for the category filter. |
 | `voraussetzungen` | no | List of prerequisite goal links. |
 | `color` | no | Accepted for compatibility. The accent follows `status`. |
 
-English status aliases map to the same values:
+Status values and accents:
 
-| Alias | Status | Accent |
-|---|---|---|
-| `planned` | `geplant` | Gray |
-| `active` | `aktiv` | Blue |
-| `achieved` | `erreicht` | Green |
-| `at-risk` | `gefährdet` | Orange |
-| `abandoned` | `verworfen` | Gray |
-| unknown value | `unknown` | Red, raw text stays visible |
+| Status | Accent |
+|---|---|
+| `planned` | Gray |
+| `active` | Blue |
+| `achieved` | Green |
+| `at-risk` | Orange |
+| `abandoned` | Gray |
+| unknown value | Red, raw text stays visible |
+
+Legacy German values keep working as aliases:
+
+| Legacy value | Status |
+|---|---|
+| `geplant` | `planned` |
+| `aktiv` | `active` |
+| `erreicht` | `achieved` |
+| `gefährdet` | `at-risk` |
+| `verworfen` | `abandoned` |
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
 | Show event lane in Goals | off | Renders goal events below the spans. |
-| Goal folder | `Ziele` | Folder scanned for goal notes. |
-| Goal template | `Templates/Ziel Template.md` | Template body copied into new goals. |
+| Goal folder | `Goals` | Folder scanned for goal notes. |
+| Goal template | `Templates/Goal Template.md` | Template body copied into new goals. |
 | Task folder | `TaskNotes/Tasks` | Folder for composed tasks and the task watcher. |
 | Note folder | `Notes` | Folder for composed notes and the note watcher. |
 | Goals zoom | `Year` | Default zoom for the Goals view. |
 | Date locale | `en-US` | Locale for month and day labels. |
-| Status aliases | empty | Custom status values mapped to a canonical status, for example `wip=aktiv`. |
-| Task done statuses | `done, completed, complete, erledigt` | Values that count as a completed task. |
-| Task open statuses | `open, todo, in-progress, doing, offen` | Values that count as an open task. |
+| Status aliases | empty | Custom status values mapped to a canonical status, for example `wip=active`. |
+| Task done statuses | `done, completed, complete` | Values that count as a completed task. |
+| Task open statuses | `open, todo, in-progress, doing` | Values that count as an open task. |
 
 Text settings save on blur and after a short input pause. Missing paths show a notice. Empty folder fields are rejected.
+
+If your vault still uses `Ziele/`, set **Goal folder** to `Ziele`. When no value was saved and the old paths exist, the plugin keeps `Ziele` and the old template. If a settings file already exists, it records the choice; an explicit setting always wins. If both `Ziele/` and `Goals/` exist and no value was saved, `Ziele/` wins and a notice names the choice. The same precedence applies to `Templates/Ziel Template.md` and `Templates/Goal Template.md`. Legacy German status values remain readable. Legacy `erledigt` and `offen` task statuses stay recognized while the task lists use the defaults; a custom list replaces them.
+
+New goals are composed with `status: planned`. Existing notes keep their German values. A Dashboard query that filters raw frontmatter needs both vocabularies, for example `status = "geplant" OR status = "planned"`, and a query that reads `Ziele/` keeps working while the goal folder points there.
 
 ## Commands
 
@@ -249,7 +265,7 @@ The active log rotates at 1 MB into `activity-log.<timestamp>.jsonl`. The newest
 
 **A status shows raw text and red**
 
-- Add an alias under **Status aliases**, for example `wip=aktiv`.
+- Add an alias under **Status aliases**, for example `wip=active`.
 - Save with blur or wait for the input pause.
 
 **Activity stays empty**

@@ -497,21 +497,25 @@ var init_compose = __esm({
 });
 
 // src/adapters/goals.ts
+function canonicalGoalStatus(value) {
+  const normalized = value.normalize("NFC").trim().toLowerCase();
+  return Object.hasOwn(DEFAULT_STATUS_ALIASES, normalized) ? DEFAULT_STATUS_ALIASES[normalized] : void 0;
+}
 function normalizeStatus(value, aliases = DEFAULT_STATUS_ALIASES) {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return aliases[normalized] ?? "unknown";
+  const normalized = typeof value === "string" ? value.normalize("NFC").trim().toLowerCase() : "";
+  return Object.hasOwn(aliases, normalized) ? aliases[normalized] ?? "unknown" : "unknown";
 }
 function colorForStatus(status) {
   if (status === "unknown") {
     return "red";
   }
-  if (status === "aktiv") {
+  if (status === "active") {
     return "blue";
   }
-  if (status === "erreicht") {
+  if (status === "achieved") {
     return "green";
   }
-  if (status === "gef\xE4hrdet") {
+  if (status === "at-risk") {
     return "orange";
   }
   return "gray";
@@ -691,11 +695,11 @@ var init_goals = __esm({
   "src/adapters/goals.ts"() {
     "use strict";
     GOAL_STATUSES = [
-      "geplant",
-      "aktiv",
-      "erreicht",
-      "gef\xE4hrdet",
-      "verworfen"
+      "planned",
+      "active",
+      "achieved",
+      "at-risk",
+      "abandoned"
     ];
     GOAL_COLORS = [
       "gray",
@@ -705,17 +709,17 @@ var init_goals = __esm({
       "red"
     ];
     DEFAULT_STATUS_ALIASES = {
-      geplant: "geplant",
-      planned: "geplant",
-      aktiv: "aktiv",
-      active: "aktiv",
-      erreicht: "erreicht",
-      achieved: "erreicht",
-      "gef\xE4hrdet": "gef\xE4hrdet",
-      "at-risk": "gef\xE4hrdet",
-      atrisk: "gef\xE4hrdet",
-      verworfen: "verworfen",
-      abandoned: "verworfen"
+      planned: "planned",
+      geplant: "planned",
+      active: "active",
+      aktiv: "active",
+      achieved: "achieved",
+      erreicht: "achieved",
+      "at-risk": "at-risk",
+      atrisk: "at-risk",
+      "gef\xE4hrdet": "at-risk",
+      abandoned: "abandoned",
+      verworfen: "abandoned"
     };
     DEFAULT_GOAL_SCHEMA = {
       tags: ["goal", "timeline"],
@@ -729,12 +733,12 @@ var init_goals = __esm({
       prerequisitesField: "voraussetzungen",
       categoriesField: "categories",
       statusAliases: DEFAULT_STATUS_ALIASES,
-      defaultStatusValue: "geplant",
+      defaultStatusValue: "planned",
       defaultColor: "gray"
     };
     DEFAULT_GOAL_CONFIG = {
-      folder: "Ziele",
-      template: "Templates/Ziel Template.md",
+      folder: "Goals",
+      template: "Templates/Goal Template.md",
       schema: DEFAULT_GOAL_SCHEMA
     };
   }
@@ -742,7 +746,8 @@ var init_goals = __esm({
 
 // src/engine/strings.ts
 function goalStatusLabel(status) {
-  return UI_TEXT.statusLabels[status] ?? status;
+  const normalized = status.normalize("NFC").trim().toLowerCase();
+  return Object.hasOwn(UI_TEXT.statusLabels, normalized) ? UI_TEXT.statusLabels[normalized] ?? status : status;
 }
 var UI_TEXT;
 var init_strings = __esm({
@@ -772,16 +777,17 @@ var init_strings = __esm({
         plannedEnd: "Planned end"
       },
       statusLabels: {
-        geplant: "Planned",
         planned: "Planned",
-        aktiv: "Active",
+        geplant: "Planned",
         active: "Active",
-        erreicht: "Achieved",
+        aktiv: "Active",
         achieved: "Achieved",
-        "gef\xE4hrdet": "At risk",
+        erreicht: "Achieved",
         "at-risk": "At risk",
-        verworfen: "Abandoned",
+        atrisk: "At risk",
+        "gef\xE4hrdet": "At risk",
         abandoned: "Abandoned",
+        verworfen: "Abandoned",
         unknown: "Unknown"
       },
       colors: {
@@ -1442,7 +1448,7 @@ function renderGoals(parent, spans, zoom, eventsByGoal, onAxisClick, locale = "e
 }
 function toRow(span, lane, events, conflictWith, locale = "en-US") {
   const dates = span.kind === "point" ? formatBucketLabel(span.start, "month", locale) : `${formatBucketLabel(span.start, "month", locale)} - ${formatBucketLabel(span.end, "month", locale)}`;
-  const deviation = span.status === "erreicht" && span.plannedEnd && span.endExplicit ? Math.round(
+  const deviation = span.status === "achieved" && span.plannedEnd && span.endExplicit ? Math.round(
     (span.end.getTime() - span.plannedEnd.getTime()) / 864e5
   ) : void 0;
   const meta = deviation === void 0 ? dates : `${dates} \xB7 ${deviation > 0 ? "+" : ""}${deviation} days`;
@@ -2445,28 +2451,28 @@ var import_obsidian4 = require("obsidian");
 init_activity();
 init_compose();
 init_paths();
-var DONE_STATUSES = /* @__PURE__ */ new Set([
-  "done",
-  "completed",
-  "complete",
-  "erledigt"
-]);
-var OPEN_STATUSES = /* @__PURE__ */ new Set([
+var DEFAULT_DONE_STATUSES = ["done", "completed", "complete"];
+var DEFAULT_OPEN_STATUSES = [
   "open",
   "todo",
   "in-progress",
-  "doing",
-  "offen"
-]);
+  "doing"
+];
+var LEGACY_DONE_STATUSES = ["erledigt"];
+var LEGACY_OPEN_STATUSES = ["offen"];
 var DEFAULT_NOTE_DEBOUNCE_MS = 800;
-function statusSet(value, fallback) {
-  if (!value) {
-    return fallback;
-  }
-  const statuses = new Set(
+function statusSet(value, defaults, legacy) {
+  const configured = value ? new Set(
     value.split(/[,\n]+/).map((status) => status.trim().toLowerCase()).filter(Boolean)
-  );
-  return statuses.size > 0 ? statuses : fallback;
+  ) : new Set(defaults);
+  const statuses = configured.size > 0 ? configured : new Set(defaults);
+  const usesDefaults = configured.size === 0 || configured.size === defaults.length && defaults.every((status) => configured.has(status));
+  if (usesDefaults) {
+    for (const status of legacy) {
+      statuses.add(status);
+    }
+  }
+  return statuses;
 }
 var ActivityWatcher = class {
   app;
@@ -2570,11 +2576,13 @@ var ActivityWatcher = class {
     }
     const done = statusSet(
       this.config().taskDoneStatuses,
-      DONE_STATUSES
+      DEFAULT_DONE_STATUSES,
+      LEGACY_DONE_STATUSES
     );
     const open = statusSet(
       this.config().taskOpenStatuses,
-      OPEN_STATUSES
+      DEFAULT_OPEN_STATUSES,
+      LEGACY_OPEN_STATUSES
     );
     if (done.has(status) && !done.has(previous)) {
       await this.emit(
@@ -2796,7 +2804,7 @@ var GoalWatcher = class {
       const reached = normalizeStatus(
         current[schema.statusField],
         schema.statusAliases
-      ) === "erreicht";
+      ) === "achieved";
       const eventMeta = { ...meta };
       if (reached && current[schema.plannedEndField] && current[schema.endField]) {
         const planned = parseGoalDate(current[schema.plannedEndField]);
@@ -3011,8 +3019,8 @@ var DEFAULT_SETTINGS = {
   defaultZoom: "year",
   locale: "en-US",
   statusAliases: "",
-  taskDoneStatuses: "done, completed, complete, erledigt",
-  taskOpenStatuses: "open, todo, in-progress, doing, offen"
+  taskDoneStatuses: DEFAULT_DONE_STATUSES.join(", "),
+  taskOpenStatuses: DEFAULT_OPEN_STATUSES.join(", ")
 };
 function goalConfigFromSettings(settings) {
   return {
@@ -3031,19 +3039,19 @@ function localeFromSettings(settings) {
   return normalizeLocale(settings.locale);
 }
 function parseStatusAliases(value) {
-  const aliases = {};
+  const aliases = /* @__PURE__ */ Object.create(null);
   for (const entry of value.split(/[,\n]+/)) {
     const [alias, target] = entry.split("=").map((part) => part.trim());
     if (!alias || !target) {
       continue;
     }
-    const status = target.toLowerCase();
-    if (!GOAL_STATUSES.includes(status)) {
+    const status = canonicalGoalStatus(target);
+    if (!status) {
       continue;
     }
-    aliases[alias.toLowerCase()] = status;
+    aliases[alias.normalize("NFC").toLowerCase()] = status;
   }
-  return aliases;
+  return { ...aliases };
 }
 function invalidStatusAliases(value) {
   const invalid = [];
@@ -3057,7 +3065,7 @@ function invalidStatusAliases(value) {
       invalid.push(trimmed);
       continue;
     }
-    if (!GOAL_STATUSES.includes(target.toLowerCase())) {
+    if (!canonicalGoalStatus(target)) {
       invalid.push(trimmed);
     }
   }
@@ -3078,6 +3086,57 @@ function normalizeSettings(data) {
     taskDoneStatuses: typeof stored.taskDoneStatuses === "string" ? stored.taskDoneStatuses : DEFAULT_SETTINGS.taskDoneStatuses,
     taskOpenStatuses: typeof stored.taskOpenStatuses === "string" ? stored.taskOpenStatuses : DEFAULT_SETTINGS.taskOpenStatuses
   };
+}
+function applyLegacyVaultDefaults(settings, stored, findPath) {
+  const next = { ...settings };
+  if (!stored?.goalFolder) {
+    const legacyFolder = findPath("Ziele");
+    if (legacyFolder) {
+      next.goalFolder = legacyFolder;
+    }
+  }
+  if (!stored?.goalTemplate) {
+    const legacyTemplate = findPath("Templates/Ziel Template.md");
+    if (legacyTemplate) {
+      next.goalTemplate = legacyTemplate;
+    }
+  }
+  return next;
+}
+function resolveTimelineSettings(stored, findPath) {
+  const normalized = normalizeSettings(stored);
+  const cachedPaths = /* @__PURE__ */ new Map();
+  const findCachedPath = (path) => {
+    const key = path.normalize("NFC").toLowerCase();
+    if (!cachedPaths.has(key)) {
+      cachedPaths.set(key, findPath(path));
+    }
+    return cachedPaths.get(key);
+  };
+  const settings = applyLegacyVaultDefaults(
+    normalized,
+    stored,
+    findCachedPath
+  );
+  const legacyFolder = stored?.goalFolder ? void 0 : findCachedPath("Ziele");
+  const goalsFolder = stored?.goalFolder ? void 0 : findCachedPath("Goals");
+  const legacyTemplate = stored?.goalTemplate ? void 0 : findCachedPath("Templates/Ziel Template.md");
+  const goalTemplate = stored?.goalTemplate ? void 0 : findCachedPath("Templates/Goal Template.md");
+  return {
+    settings,
+    migrated: settings.goalFolder !== normalized.goalFolder || settings.goalTemplate !== normalized.goalTemplate,
+    migratedGoalFolder: settings.goalFolder !== normalized.goalFolder,
+    migratedGoalTemplate: settings.goalTemplate !== normalized.goalTemplate,
+    ambiguousGoalFolder: Boolean(legacyFolder && goalsFolder),
+    ambiguousGoalTemplate: Boolean(legacyTemplate && goalTemplate)
+  };
+}
+function vaultPathFinder(files) {
+  const paths = /* @__PURE__ */ new Map();
+  for (const file of files) {
+    paths.set(file.path.normalize("NFC").toLowerCase(), file.path);
+  }
+  return (path) => paths.get(path.normalize("NFC").toLowerCase());
 }
 function normalizeLocale(value) {
   const candidate = value.trim();
@@ -3171,9 +3230,9 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
       });
     });
     new import_obsidian3.Setting(containerEl).setName("Status aliases").setDesc(
-      "Map custom status values to geplant, aktiv, erreicht, gef\xE4hrdet, or verworfen. One alias per line or comma separated, for example active=aktiv."
+      "Map custom status values to planned, active, achieved, at-risk, or abandoned. One alias per line or comma separated, for example wip=active."
     ).addTextArea((area) => {
-      area.setPlaceholder("active=aktiv, achieved=erreicht").setValue(settings.statusAliases);
+      area.setPlaceholder("wip=active, done=achieved").setValue(settings.statusAliases);
       const persist = () => {
         void this.host.updateSettings({ statusAliases: area.getValue() });
       };
@@ -3187,7 +3246,7 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
       });
     });
     new import_obsidian3.Setting(containerEl).setName("Task done statuses").setDesc(
-      "Status values that count as completed, separated by commas."
+      "Status values that count as completed, separated by commas. The default list also recognizes erledigt."
     ).addText((text) => {
       text.setValue(settings.taskDoneStatuses);
       const persist = () => {
@@ -3198,7 +3257,9 @@ var TimelineSettingTab = class extends import_obsidian3.PluginSettingTab {
       text.inputEl.addEventListener("input", debounce(persist));
       text.inputEl.addEventListener("blur", persist);
     });
-    new import_obsidian3.Setting(containerEl).setName("Task open statuses").setDesc("Status values that count as open, separated by commas.").addText((text) => {
+    new import_obsidian3.Setting(containerEl).setName("Task open statuses").setDesc(
+      "Status values that count as open, separated by commas. The default list also recognizes offen."
+    ).addText((text) => {
       text.setValue(settings.taskOpenStatuses);
       const persist = () => {
         void this.host.updateSettings({
@@ -3357,7 +3418,41 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
     );
   }
   async loadSettings() {
-    this.settings = normalizeSettings(await this.loadData());
+    const stored = await this.loadData();
+    let finder;
+    const resolved = resolveTimelineSettings(stored, (path) => {
+      finder ??= vaultPathFinder(this.app.vault.getAllLoadedFiles());
+      return finder(path);
+    });
+    this.settings = resolved.settings;
+    if (resolved.migrated && stored && typeof stored === "object") {
+      try {
+        await this.saveData(resolved.settings);
+      } catch (error) {
+        console.error(error);
+        new import_obsidian4.Notice(
+          "Timeline Engine: could not save the migrated folder or template settings."
+        );
+      }
+    }
+    if (resolved.ambiguousGoalFolder) {
+      new import_obsidian4.Notice(
+        "Timeline Engine: both Ziele and Goals exist. Using Ziele; set the Goal folder in settings."
+      );
+    } else if (resolved.migratedGoalFolder) {
+      new import_obsidian4.Notice(
+        "Timeline Engine: using the existing Ziele goal folder. Set the Goal folder in settings to change it."
+      );
+    }
+    if (resolved.ambiguousGoalTemplate) {
+      new import_obsidian4.Notice(
+        "Timeline Engine: both the Ziele and Goal templates exist. Using the Ziele template; set the Goal template in settings."
+      );
+    } else if (resolved.migratedGoalTemplate) {
+      new import_obsidian4.Notice(
+        "Timeline Engine: using the existing Ziele goal template. Set the Goal template in settings to change it."
+      );
+    }
   }
   onunload() {
     this.goalWatcher?.stop();

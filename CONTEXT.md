@@ -23,7 +23,7 @@ Primary view. Renders goals as vertical segments on a time axis.
 
 ## Goal
 
-A note in `Ziele/` carrying the tags `goal` and `timeline` and the field `showOnTimeline: true`. Represents a planned or achieved life objective.
+A note in the configured goal folder (`Goals/` by default) carrying the tags `goal` and `timeline` and the field `showOnTimeline: true`. Represents a planned or achieved life objective.
 
 ## Span
 
@@ -39,7 +39,7 @@ The shared visual unit for a goal or event: eyebrow, optional icon, title, meta 
 
 ## Status
 
-`geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen`. Mapped to `gray`, `blue`, `green`, `orange`.
+`planned`, `active`, `achieved`, `at-risk`, `abandoned`. Mapped to `gray`, `blue`, `green`, `orange`. Legacy `geplant`, `aktiv`, `erreicht`, `gefährdet`, `verworfen` stay readable as aliases.
 
 ## plan-ende
 
@@ -107,7 +107,7 @@ The set of `goal-*` events derived from frontmatter changes. Historical only, ne
 
 ## Source of truth
 
-Frontmatter in `Ziele/*.md` for spans. The append-only event log for history. The two are never mixed.
+Frontmatter in the configured goal folder (default `Goals/`) for spans. The append-only event log for history. The two are never mixed.
 
 ## projects
 

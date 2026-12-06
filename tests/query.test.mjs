@@ -14,27 +14,27 @@ import {
 
 const goals = [
   {
-    path: "Ziele/Studium.md",
+    path: "Goals/Studies.md",
     tags: ["goal", "timeline"],
     type: "range",
-    status: "aktiv",
+    status: "active",
     color: "blue",
     categories: ["University"],
     start: new Date(2024, 9, 1),
     end: new Date(2028, 2, 31),
   },
   {
-    path: "Ziele/Auswandern.md",
+    path: "Goals/Emigrate.md",
     tags: ["goal"],
     type: "point",
-    status: "erreicht",
+    status: "achieved",
     color: "green",
     categories: ["Trips"],
     start: new Date(2025, 5, 1),
     end: new Date(2025, 5, 1),
   },
   {
-    path: "Notes/Idee.md",
+    path: "Notes/Idea.md",
     tags: ["note"],
     type: "note",
     categories: ["Ideas"],
@@ -47,18 +47,18 @@ test("filters compose with AND semantics", () => {
   const result = queryItems(
     goals,
     byTags(["goal", "#timeline"]),
-    byFolder("Ziele"),
+    byFolder("Goals"),
     byWindow(new Date(2025, 0, 1), new Date(2025, 11, 31)),
-    byStatus(["AKTIV"]),
+    byStatus(["ACTIVE"]),
   );
 
-  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Studium.md"]);
+  assert.deepEqual(result.map((goal) => goal.path), ["Goals/Studies.md"]);
 });
 
 test("any value inside one filter matches, filters still combine with AND", () => {
-  const result = queryItems(goals, byType(["point", "range"]), byStatus(["erreicht"]));
+  const result = queryItems(goals, byType(["point", "range"]), byStatus(["achieved"]));
 
-  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Auswandern.md"]);
+  assert.deepEqual(result.map((goal) => goal.path), ["Goals/Emigrate.md"]);
 });
 
 test("empty filters do not constrain", () => {
@@ -77,12 +77,12 @@ test("empty filters do not constrain", () => {
 test("color and category combine with the other filters", () => {
   const result = queryItems(
     goals,
-    byStatus(["aktiv"]),
+    byStatus(["active"]),
     byColor(["BLUE"]),
     byCategory(["university"]),
   );
 
-  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Studium.md"]);
+  assert.deepEqual(result.map((goal) => goal.path), ["Goals/Studies.md"]);
 });
 
 test("color and category match any selected value", () => {
@@ -92,7 +92,7 @@ test("color and category match any selected value", () => {
     byCategory(["Trips"]),
   );
 
-  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Auswandern.md"]);
+  assert.deepEqual(result.map((goal) => goal.path), ["Goals/Emigrate.md"]);
 });
 
 test("window includes overlapping ranges and points on the boundary", () => {
@@ -101,12 +101,12 @@ test("window includes overlapping ranges and points on the boundary", () => {
     byWindow(new Date(2028, 2, 31), new Date(2028, 2, 31)),
   );
 
-  assert.deepEqual(result.map((goal) => goal.path), ["Ziele/Studium.md"]);
+  assert.deepEqual(result.map((goal) => goal.path), ["Goals/Studies.md"]);
 });
 
 test("folder filter is prefix based and case insensitive", () => {
   assert.deepEqual(
-    queryItems(goals, byFolder("ziele/")).map((goal) => goal.path),
-    ["Ziele/Studium.md", "Ziele/Auswandern.md"],
+    queryItems(goals, byFolder("goals/")).map((goal) => goal.path),
+    ["Goals/Studies.md", "Goals/Emigrate.md"],
   );
 });

@@ -261,7 +261,7 @@ describe("Activity view in a real vault", () => {
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
-        "TaskNotes/Tasks/Beispieltask.md",
+        "TaskNotes/Tasks/Example task.md",
       );
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing task fixture");
@@ -275,7 +275,7 @@ describe("Activity view in a real vault", () => {
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
-        "TaskNotes/Tasks/Beispieltask.md",
+        "TaskNotes/Tasks/Example task.md",
       );
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing task fixture");

@@ -25,13 +25,13 @@ English for code, docs, commits, issues, and review replies. User vault notes ma
 
 - Two `ItemView`s: `GoalsView` (primary) and `ActivityView` (secondary).
 - Shared logic lives in `engine/`. Only `adapters/goals.ts` and `adapters/activity.ts` know where data comes from.
-- Frontmatter in `Ziele/*.md` is the only source of truth for spans.
+- Frontmatter in the configured goal folder (default `Goals/`, existing vaults may use `Ziele/`) is the only source of truth for spans.
 - The event log is append-only history. Never use it as the source for `start-date`, `end-date`, `status`, or `color`.
 - A change to a goal may emit a `goal-*` event. It must never rewrite the goal frontmatter.
 - Corrections are compensating events. Never edit or delete a log entry.
 - Do not register the `ob-timeline` codeblock. `timelines-revamped` owns that legacy renderer.
 - `Dashboard.md` reads goal frontmatter directly. Keep that contract stable.
-- Tasks stay off the Goals View. The connection is `projects: [[Ziel]]`.
+- Tasks stay off the Goals View. The connection is `projects: [[Goal]]`.
 
 ## Agent skills
 

@@ -85,11 +85,11 @@ test("seeds snapshots on resolved without emitting", async () => {
     emitted.push(event);
   });
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
-    status: "aktiv",
+    status: "active",
     showOnTimeline: true,
   });
 
@@ -107,32 +107,32 @@ test("emits goal-created for a new goal", async () => {
     emitted.push(event);
   });
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
-    status: "aktiv",
+    status: "active",
     showOnTimeline: true,
   });
 
   watcher.start();
   triggerResolved();
 
-  files.set("Ziele/Neu.md", {
+  files.set("Goals/New goal.md", {
     tags: ["goal", "timeline"],
     "start-date": "2025-01-01",
     "end-date": "2025-12-31",
-    status: "geplant",
+    status: "planned",
     showOnTimeline: true,
   });
 
-  triggerChanged("Ziele/Neu.md");
+  triggerChanged("Goals/New goal.md");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
   assert.equal(emitted[0].action, "created");
   assert.equal(emitted[0].origin, "goal-watch");
-  assert.equal(emitted[0].goalPath, "Ziele/Neu.md");
+  assert.equal(emitted[0].goalPath, "Goals/New goal.md");
 
   watcher.stop();
 });
@@ -144,29 +144,29 @@ test("emits goal-status-changed when status moves", async () => {
     emitted.push(event);
   });
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
-    status: "aktiv",
+    status: "active",
     showOnTimeline: true,
   });
 
   watcher.start();
   triggerResolved();
 
-  files.set("Ziele/Studium.md", {
-    ...files.get("Ziele/Studium.md"),
-    status: "erreicht",
+  files.set("Goals/Studies.md", {
+    ...files.get("Goals/Studies.md"),
+    status: "achieved",
   });
 
-  triggerChanged("Ziele/Studium.md");
+  triggerChanged("Goals/Studies.md");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
   assert.equal(emitted[0].action, "reached");
-  assert.equal(emitted[0].meta.status_before, "aktiv");
-  assert.equal(emitted[0].meta.status_after, "erreicht");
+  assert.equal(emitted[0].meta.status_before, "active");
+  assert.equal(emitted[0].meta.status_after, "achieved");
 
   watcher.stop();
 });
@@ -183,12 +183,12 @@ test("keeps raw alias values and stores the normalized status", async () => {
       ...DEFAULT_GOAL_CONFIG,
       schema: {
         ...DEFAULT_GOAL_CONFIG.schema,
-        statusAliases: { ...DEFAULT_STATUS_ALIASES, wip: "aktiv" },
+        statusAliases: { ...DEFAULT_STATUS_ALIASES, wip: "active" },
       },
     },
   );
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
@@ -199,19 +199,19 @@ test("keeps raw alias values and stores the normalized status", async () => {
   watcher.start();
   triggerResolved();
 
-  files.set("Ziele/Studium.md", {
-    ...files.get("Ziele/Studium.md"),
+  files.set("Goals/Studies.md", {
+    ...files.get("Goals/Studies.md"),
     status: "active",
   });
 
-  triggerChanged("Ziele/Studium.md");
+  triggerChanged("Goals/Studies.md");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
   assert.equal(emitted[0].meta.status_before, "wip");
   assert.equal(emitted[0].meta.status_after, "active");
-  assert.equal(emitted[0].meta.status_before_normalized, "aktiv");
-  assert.equal(emitted[0].meta.status_after_normalized, "aktiv");
+  assert.equal(emitted[0].meta.status_before_normalized, "active");
+  assert.equal(emitted[0].meta.status_after_normalized, "active");
 
   watcher.stop();
 });
@@ -223,11 +223,11 @@ test("emits goal-replanned when end-date changes and preserves plan-ende", async
     emitted.push(event);
   });
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
-    status: "aktiv",
+    status: "active",
     "plan-ende": "2029-01-01",
     showOnTimeline: true,
   });
@@ -235,12 +235,12 @@ test("emits goal-replanned when end-date changes and preserves plan-ende", async
   watcher.start();
   triggerResolved();
 
-  files.set("Ziele/Studium.md", {
-    ...files.get("Ziele/Studium.md"),
+  files.set("Goals/Studies.md", {
+    ...files.get("Goals/Studies.md"),
     "end-date": "2026-11-22",
   });
 
-  triggerChanged("Ziele/Studium.md");
+  triggerChanged("Goals/Studies.md");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 1);
@@ -253,6 +253,40 @@ test("emits goal-replanned when end-date changes and preserves plan-ende", async
   watcher.stop();
 });
 
+test("normalizes legacy German statuses in emitted meta", async () => {
+  const { app, files, triggerResolved, triggerChanged } = makeApp();
+  const emitted = [];
+  const watcher = new GoalWatcher(app, async (event) => {
+    emitted.push(event);
+  });
+
+  files.set("Goals/Studies.md", {
+    tags: ["goal", "timeline"],
+    "start-date": "2024-10-01",
+    "end-date": "2028-03-31",
+    status: "geplant",
+    showOnTimeline: true,
+  });
+
+  watcher.start();
+  triggerResolved();
+
+  files.set("Goals/Studies.md", {
+    ...files.get("Goals/Studies.md"),
+    status: "erreicht",
+  });
+
+  triggerChanged("Goals/Studies.md");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].action, "reached");
+  assert.equal(emitted[0].meta.status_before_normalized, "planned");
+  assert.equal(emitted[0].meta.status_after_normalized, "achieved");
+
+  watcher.stop();
+});
+
 test("does not emit when nothing changed", async () => {
   const { app, files, triggerResolved, triggerChanged } = makeApp();
   const emitted = [];
@@ -260,18 +294,18 @@ test("does not emit when nothing changed", async () => {
     emitted.push(event);
   });
 
-  files.set("Ziele/Studium.md", {
+  files.set("Goals/Studies.md", {
     tags: ["goal", "timeline"],
     "start-date": "2024-10-01",
     "end-date": "2028-03-31",
-    status: "aktiv",
+    status: "active",
     showOnTimeline: true,
   });
 
   watcher.start();
   triggerResolved();
 
-  triggerChanged("Ziele/Studium.md");
+  triggerChanged("Goals/Studies.md");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(emitted.length, 0);

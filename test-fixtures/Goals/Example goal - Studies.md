@@ -5,9 +5,9 @@ tags:
 start-date: 2024-10-01
 end-date: 2028-03-31
 color: blue
-status: aktiv
+status: active
 type: range
-description: Synthetisches Ziel, langer Zeitraum
+description: Synthetic goal with a long horizon
 voraussetzungen: []
 plan-ende:
 progress:
@@ -16,6 +16,6 @@ categories:
 showOnTimeline: true
 ---
 
-# Beispielziel - Studium
+# Example goal - Studies
 
-Synthetisches Ziel für die Lebensziele-Ansicht.
+Synthetic goal for the Goals view.

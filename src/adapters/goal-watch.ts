@@ -190,7 +190,7 @@ export class GoalWatcher {
         normalizeStatus(
           current[schema.statusField],
           schema.statusAliases,
-        ) === "erreicht";
+        ) === "achieved";
       const eventMeta = { ...meta };
       if (
         reached &&

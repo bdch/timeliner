@@ -5,11 +5,11 @@ tags:
 start-date: 2030-01-01
 end-date: 2033-12-31
 color: gray
-status: geplant
+status: planned
 type: range
-description: Synthetisches Ziel, geplanter Horizont
+description: Synthetic goal with a dependency that fits in time
 voraussetzungen:
-  - "[[Beispielziel - Studium]]"
+  - "[[Example goal - Studies]]"
 plan-ende:
 progress:
 categories:
@@ -17,6 +17,6 @@ categories:
 showOnTimeline: true
 ---
 
-# Beispielziel - Auswandern
+# Example goal - Emigrate
 
-Synthetisches Ziel mit einer Abhängigkeit, die zeitlich passt.
+Synthetic goal with a dependency that fits in time.

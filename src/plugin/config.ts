@@ -1,7 +1,11 @@
 import {
+  DEFAULT_DONE_STATUSES,
+  DEFAULT_OPEN_STATUSES,
+} from "../adapters/activity-watch.ts";
+import {
   DEFAULT_GOAL_CONFIG,
   DEFAULT_STATUS_ALIASES,
-  GOAL_STATUSES,
+  canonicalGoalStatus,
   type GoalConfig,
   type GoalStatus,
 } from "../adapters/goals.ts";
@@ -30,8 +34,8 @@ export const DEFAULT_SETTINGS: TimelineSettings = {
   defaultZoom: "year",
   locale: "en-US",
   statusAliases: "",
-  taskDoneStatuses: "done, completed, complete, erledigt",
-  taskOpenStatuses: "open, todo, in-progress, doing, offen",
+  taskDoneStatuses: DEFAULT_DONE_STATUSES.join(", "),
+  taskOpenStatuses: DEFAULT_OPEN_STATUSES.join(", "),
 };
 
 export function goalConfigFromSettings(settings: TimelineSettings): GoalConfig {
@@ -57,7 +61,7 @@ export function localeFromSettings(settings: TimelineSettings): string {
 export function parseStatusAliases(
   value: string,
 ): Record<string, GoalStatus> {
-  const aliases: Record<string, GoalStatus> = {};
+  const aliases: Record<string, GoalStatus> = Object.create(null);
 
   for (const entry of value.split(/[,\n]+/)) {
     const [alias, target] = entry.split("=").map((part) => part.trim());
@@ -66,16 +70,16 @@ export function parseStatusAliases(
       continue;
     }
 
-    const status = target.toLowerCase() as GoalStatus;
+    const status = canonicalGoalStatus(target);
 
-    if (!GOAL_STATUSES.includes(status)) {
+    if (!status) {
       continue;
     }
 
-    aliases[alias.toLowerCase()] = status;
+    aliases[alias.normalize("NFC").toLowerCase()] = status;
   }
 
-  return aliases;
+  return { ...aliases };
 }
 
 export function invalidStatusAliases(value: string): string[] {
@@ -95,7 +99,7 @@ export function invalidStatusAliases(value: string): string[] {
       continue;
     }
 
-    if (!GOAL_STATUSES.includes(target.toLowerCase() as GoalStatus)) {
+    if (!canonicalGoalStatus(target)) {
       invalid.push(trimmed);
     }
   }
@@ -140,6 +144,106 @@ export function normalizeSettings(
         ? stored.taskOpenStatuses
         : DEFAULT_SETTINGS.taskOpenStatuses,
   };
+}
+
+export function applyLegacyVaultDefaults(
+  settings: TimelineSettings,
+  stored: Partial<TimelineSettings> | null | undefined,
+  findPath: (path: string) => string | undefined,
+): TimelineSettings {
+  const next = { ...settings };
+
+  if (!stored?.goalFolder) {
+    const legacyFolder = findPath("Ziele");
+
+    if (legacyFolder) {
+      next.goalFolder = legacyFolder;
+    }
+  }
+
+  if (!stored?.goalTemplate) {
+    const legacyTemplate = findPath("Templates/Ziel Template.md");
+
+    if (legacyTemplate) {
+      next.goalTemplate = legacyTemplate;
+    }
+  }
+
+  return next;
+}
+
+export interface ResolvedTimelineSettings {
+  readonly settings: TimelineSettings;
+  readonly migrated: boolean;
+  readonly migratedGoalFolder: boolean;
+  readonly migratedGoalTemplate: boolean;
+  readonly ambiguousGoalFolder: boolean;
+  readonly ambiguousGoalTemplate: boolean;
+}
+
+export function resolveTimelineSettings(
+  stored: Partial<TimelineSettings> | null | undefined,
+  findPath: (path: string) => string | undefined,
+): ResolvedTimelineSettings {
+  const normalized = normalizeSettings(stored);
+  const cachedPaths = new Map<string, string | undefined>();
+  const findCachedPath = (path: string): string | undefined => {
+    const key = path.normalize("NFC").toLowerCase();
+
+    if (!cachedPaths.has(key)) {
+      cachedPaths.set(key, findPath(path));
+    }
+
+    return cachedPaths.get(key);
+  };
+  const settings = applyLegacyVaultDefaults(
+    normalized,
+    stored,
+    findCachedPath,
+  );
+  const legacyFolder = stored?.goalFolder
+    ? undefined
+    : findCachedPath("Ziele");
+  const goalsFolder = stored?.goalFolder
+    ? undefined
+    : findCachedPath("Goals");
+  const legacyTemplate = stored?.goalTemplate
+    ? undefined
+    : findCachedPath("Templates/Ziel Template.md");
+  const goalTemplate = stored?.goalTemplate
+    ? undefined
+    : findCachedPath("Templates/Goal Template.md");
+
+  return {
+    settings,
+    migrated:
+      settings.goalFolder !== normalized.goalFolder ||
+      settings.goalTemplate !== normalized.goalTemplate,
+    migratedGoalFolder: settings.goalFolder !== normalized.goalFolder,
+    migratedGoalTemplate:
+      settings.goalTemplate !== normalized.goalTemplate,
+    ambiguousGoalFolder: Boolean(legacyFolder && goalsFolder),
+    ambiguousGoalTemplate: Boolean(legacyTemplate && goalTemplate),
+  };
+}
+
+export function vaultFindPath(
+  files: readonly { readonly path: string }[],
+  path: string,
+): string | undefined {
+  return vaultPathFinder(files)(path);
+}
+
+export function vaultPathFinder(
+  files: readonly { readonly path: string }[],
+): (path: string) => string | undefined {
+  const paths = new Map<string, string>();
+
+  for (const file of files) {
+    paths.set(file.path.normalize("NFC").toLowerCase(), file.path);
+  }
+
+  return (path) => paths.get(path.normalize("NFC").toLowerCase());
 }
 
 export function normalizeLocale(value: string): string {

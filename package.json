@@ -1,7 +1,7 @@
 {
   "name": "obisidian-timeline",
   "version": "0.0.1",
-  "description": "Lebensziele and Activity views on one vertical timeline.",
+  "description": "Goals and Activity views on one vertical timeline.",
   "type": "module",
   "main": "main.js",
   "scripts": {

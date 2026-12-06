@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActivityWatcher } from "../src/adapters/activity-watch.ts";
+import { DEFAULT_SETTINGS } from "../src/plugin/config.ts";
 
 function makeApp() {
   const files = new Map();
@@ -59,7 +60,9 @@ function setFile(files, path, frontmatter) {
 const config = {
   taskFolder: "TaskNotes/Tasks",
   noteFolder: "Notes",
-  goalFolder: "Ziele",
+  goalFolder: "Goals",
+  taskDoneStatuses: DEFAULT_SETTINGS.taskDoneStatuses,
+  taskOpenStatuses: DEFAULT_SETTINGS.taskOpenStatuses,
   noteDebounceMs: 0,
 };
 
@@ -95,6 +98,73 @@ test("emits completed and reopened for task status changes", async () => {
   assert.equal(emitted.length, 2);
   assert.equal(emitted[1].action, "reopened");
   assert.equal(emitted[1].title, "Task reopened: T");
+
+  watcher.stop();
+});
+
+test("accepts legacy German task statuses", async () => {
+  const { app, files, trigger } = makeApp();
+  const emitted = [];
+  const watcher = new ActivityWatcher(
+    app,
+    async (event) => emitted.push(event),
+    config,
+  );
+
+  const file = setFile(files, "TaskNotes/Tasks/T.md", { status: "offen" });
+
+  watcher.start();
+  trigger("resolved");
+
+  files.get(file.path).frontmatter = { status: "erledigt" };
+  trigger("changed", file);
+  await tick();
+
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].action, "completed");
+
+  files.get(file.path).frontmatter = { status: "offen" };
+  trigger("changed", file);
+  await tick();
+
+  assert.equal(emitted.length, 2);
+  assert.equal(emitted[1].action, "reopened");
+
+  watcher.stop();
+});
+
+test("custom task statuses replace the legacy aliases", async () => {
+  const { app, files, trigger } = makeApp();
+  const emitted = [];
+  const watcher = new ActivityWatcher(
+    app,
+    async (event) => emitted.push(event),
+    {
+      ...config,
+      taskDoneStatuses: "closed",
+      taskOpenStatuses: "open",
+    },
+  );
+
+  const file = setFile(files, "TaskNotes/Tasks/T.md", {
+    status: "erledigt",
+  });
+
+  watcher.start();
+  trigger("resolved");
+
+  files.get(file.path).frontmatter = { status: "erledigt" };
+  trigger("changed", file);
+  await tick();
+
+  assert.equal(emitted.length, 0);
+
+  files.get(file.path).frontmatter = { status: "closed" };
+  trigger("changed", file);
+  await tick();
+
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].action, "completed");
 
   watcher.stop();
 });

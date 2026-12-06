@@ -5,9 +5,9 @@ tags:
 start-date: 2026-11-22
 end-date: 2026-11-22
 color: green
-status: erreicht
+status: achieved
 type: point
-description: Synthetisches Punkt-Ziel mit plan-ende
+description: Synthetic point goal with a planned end
 voraussetzungen: []
 plan-ende: 2026-12-31
 progress:
@@ -16,6 +16,6 @@ categories:
 showOnTimeline: true
 ---
 
-# Beispielziel - Punkt
+# Example goal - Point
 
-Punktziel. `plan-ende` zeigt den ursprünglichen Horizont, obwohl `end-date` auf den heutigen Tag gesetzt wurde.
+Point goal. `plan-ende` keeps the original horizon even though `end-date` is today.

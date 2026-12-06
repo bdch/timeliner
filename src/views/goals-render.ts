@@ -84,7 +84,7 @@ function toRow(
       : `${formatBucketLabel(span.start, "month", locale)} - ${formatBucketLabel(span.end, "month", locale)}`;
 
   const deviation =
-    span.status === "erreicht" && span.plannedEnd && span.endExplicit
+    span.status === "achieved" && span.plannedEnd && span.endExplicit
       ? Math.round(
           (span.end.getTime() - span.plannedEnd.getTime()) / 86_400_000,
         )

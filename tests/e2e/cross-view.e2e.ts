@@ -38,13 +38,13 @@ describe("Cross-view goal audit flow", () => {
 
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const file = app.vault.getAbstractFileByPath(
-        "Ziele/Beispielziel - Punkt.md",
+        "Goals/Example goal - Point.md",
       );
       if (!(file instanceof obsidian.TFile)) {
         throw new Error("Missing point goal fixture");
       }
       await app.vault.process(file, (data) =>
-        data.replace("status: erreicht", "status: verworfen"),
+        data.replace("status: achieved", "status: abandoned"),
       );
     });
 
@@ -71,7 +71,7 @@ describe("Cross-view goal audit flow", () => {
         return "";
       }
     });
-    assert.match(log, /Ziele\/Beispielziel - Punkt\.md/);
+    assert.match(log, /Goals\/Example goal - Point\.md/);
 
     await saveScreenshot("cross-view-goal-event.png");
   });

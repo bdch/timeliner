@@ -87,6 +87,9 @@ test("plugin wiring uses the view and command modules", async () => {
 
   assert.match(main, /registerViews\(this\)/);
   assert.match(main, /registerCommands\(this\)/);
+  assert.match(main, /resolveTimelineSettings\(/);
+  assert.match(main, /vaultPathFinder\(/);
+  assert.match(main, /saveData\(resolved\.settings\)/);
   assert.doesNotMatch(main, /class TimelineSettingTab/);
   assert.doesNotMatch(main, /composeGoal|logSampleActivity/);
 });

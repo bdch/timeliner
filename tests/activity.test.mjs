@@ -374,14 +374,14 @@ test("goal events use the action and the goal path", () => {
       type: "note",
       origin: "goal-watch",
       title: "Goal reached: X",
-      goalPath: "Ziele/X.md",
+      goalPath: "Goals/X.md",
       action: "reached",
     }),
   );
 
   assert.equal(fields.eyebrow, "Goal reached");
   assert.equal(fields.icon, "target");
-  assert.equal(fields.meta, "Ziele/X.md");
+  assert.equal(fields.meta, "Goals/X.md");
 });
 
 test("a free-text reason becomes the excerpt", () => {
@@ -482,7 +482,7 @@ test("an action drops a legacy reason code but keeps free text", () => {
     type: "note",
     origin: "goal-watch",
     title: "Goal",
-    goalPath: "Ziele/X.md",
+    goalPath: "Goals/X.md",
     action: "created",
     reason: "goal-created",
   });
@@ -508,15 +508,15 @@ test("folder matching uses goalPath when path is missing", () => {
     type: "note",
     origin: "goal-watch",
     title: "Goal created: X",
-    goalPath: "Ziele/X.md",
+    goalPath: "Goals/X.md",
     action: "created",
   });
 
-  assert.equal(activityEventPath(event), "Ziele/X.md");
-  assert.equal(eventMatchesFolder(event, "Ziele"), true);
+  assert.equal(activityEventPath(event), "Goals/X.md");
+  assert.equal(eventMatchesFolder(event, "Goals"), true);
   assert.equal(eventMatchesFolder(event, "Notes"), false);
-  assert.deepEqual(folderOptions([event]), ["Ziele"]);
-  assert.equal(filterActivityEvents([event], "all", "Ziele").length, 1);
+  assert.deepEqual(folderOptions([event]), ["Goals"]);
+  assert.equal(filterActivityEvents([event], "all", "Goals").length, 1);
   assert.equal(filterActivityEvents([event], "all", "Notes").length, 0);
 });
 
@@ -553,13 +553,45 @@ test("goal status changes render a transition in the meta line", () => {
       type: "note",
       origin: "goal-watch",
       title: "Goal status changed: X",
-      goalPath: "Ziele/X.md",
+      goalPath: "Goals/X.md",
+      action: "status-changed",
+      meta: { status_before: "active", status_after: "achieved" },
+    }),
+  );
+
+  assert.equal(fields.meta, "Goals/X.md \u00b7 Active \u2192 Achieved");
+});
+
+test("legacy German status transitions render English labels", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal status changed: X",
+      goalPath: "Goals/X.md",
       action: "status-changed",
       meta: { status_before: "aktiv", status_after: "erreicht" },
     }),
   );
 
-  assert.equal(fields.meta, "Ziele/X.md \u00b7 Active \u2192 Achieved");
+  assert.equal(fields.meta, "Goals/X.md \u00b7 Active \u2192 Achieved");
+});
+
+test("status labels are case-insensitive", () => {
+  const fields = activityCardContent(
+    createActivityEvent({
+      timestamp: 1,
+      type: "note",
+      origin: "goal-watch",
+      title: "Goal status changed: X",
+      goalPath: "Goals/X.md",
+      action: "status-changed",
+      meta: { status_before: "Aktiv", status_after: "Erreicht" },
+    }),
+  );
+
+  assert.equal(fields.meta, "Goals/X.md \u00b7 Active \u2192 Achieved");
 });
 
 test("replanned goals render the plan-ende transition", () => {
@@ -569,7 +601,7 @@ test("replanned goals render the plan-ende transition", () => {
       type: "note",
       origin: "goal-watch",
       title: "Goal replanned: X",
-      goalPath: "Ziele/X.md",
+      goalPath: "Goals/X.md",
       action: "replanned",
       meta: {
         plan_ende_before: "2026-12-31",
@@ -580,7 +612,7 @@ test("replanned goals render the plan-ende transition", () => {
 
   assert.equal(
     fields.meta,
-    "Ziele/X.md \u00b7 2026-12-31 \u2192 2027-06-30",
+    "Goals/X.md \u00b7 2026-12-31 \u2192 2027-06-30",
   );
 });
 
@@ -591,13 +623,13 @@ test("transitions with an empty side fall back to the path", () => {
       type: "note",
       origin: "goal-watch",
       title: "Goal replanned: X",
-      goalPath: "Ziele/X.md",
+      goalPath: "Goals/X.md",
       action: "replanned",
       meta: { plan_ende_before: "", plan_ende_after: "2027-06-30" },
     }),
   );
 
-  assert.equal(fields.meta, "Ziele/X.md");
+  assert.equal(fields.meta, "Goals/X.md");
 });
 
 test("activity groups sort newest first", () => {
@@ -688,7 +720,7 @@ test("folder options list unique top-level folders", () => {
       type: "note",
       origin: "goal-watch",
       title: "E",
-      goalPath: "Ziele/E.md",
+      goalPath: "Goals/E.md",
     }),
     createActivityEvent({
       timestamp: 6,
@@ -698,7 +730,7 @@ test("folder options list unique top-level folders", () => {
     }),
   ]);
 
-  assert.deepEqual(folders, ["Clippings", "Notes", "TaskNotes", "Ziele"]);
+  assert.deepEqual(folders, ["Clippings", "Goals", "Notes", "TaskNotes"]);
 });
 
 test("heatmap cells are week aligned with counts and future flags", () => {

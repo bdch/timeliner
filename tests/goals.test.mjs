@@ -16,7 +16,7 @@ const baseFrontmatter = {
   "start-date": "2024-10-01",
   "end-date": "2028-03-31",
   color: "blue",
-  status: "aktiv",
+  status: "active",
   type: "range",
   showOnTimeline: true,
   categories: ["[[University]]"],
@@ -24,16 +24,54 @@ const baseFrontmatter = {
 };
 
 const note = (frontmatter) => ({
-  path: "Ziele/Studium.md",
-  basename: "Studium",
+  path: "Goals/Studies.md",
+  basename: "Studies",
   frontmatter,
 });
 
-test("English status aliases map to the default vocabulary", () => {
+test("German status aliases map to the English vocabulary", () => {
+  const span = parseGoalNote(note({ ...baseFrontmatter, status: "aktiv" }));
+
+  assert.ok(span);
+  assert.equal(span.status, "active");
+  assert.equal(span.color, "blue");
+  assert.equal(span.rawStatus, "aktiv");
+});
+
+test("every legacy German status maps to its canonical status and color", () => {
+  const cases = [
+    ["geplant", "planned", "gray"],
+    ["aktiv", "active", "blue"],
+    ["erreicht", "achieved", "green"],
+    ["gefährdet", "at-risk", "orange"],
+    ["verworfen", "abandoned", "gray"],
+  ];
+
+  for (const [raw, status, color] of cases) {
+    const span = parseGoalNote(note({ ...baseFrontmatter, status: raw }));
+
+    assert.ok(span);
+    assert.equal(span.status, status);
+    assert.equal(span.color, color);
+    assert.equal(span.rawStatus, raw);
+  }
+});
+
+test("decomposed German status values are normalized", () => {
+  const span = parseGoalNote(
+    note({ ...baseFrontmatter, status: "gefährdet".normalize("NFD") }),
+  );
+
+  assert.ok(span);
+  assert.equal(span.status, "at-risk");
+  assert.equal(span.color, "orange");
+});
+
+test("English status values stay canonical", () => {
   const span = parseGoalNote(note({ ...baseFrontmatter, status: "active" }));
 
   assert.ok(span);
-  assert.equal(span.status, "aktiv");
+  assert.equal(span.status, "active");
   assert.equal(span.color, "blue");
   assert.equal(span.rawStatus, "active");
 });
@@ -55,22 +93,22 @@ test("a custom schema changes tags and status aliases", () => {
       tags: ["objective"],
       statusAliases: {
         ...DEFAULT_STATUS_ALIASES,
-        paused: "geplant",
+        paused: "planned",
       },
     },
   );
 
   assert.ok(span);
-  assert.equal(span.status, "geplant");
+  assert.equal(span.status, "planned");
 });
 
 test("parses a valid range goal", () => {
   const span = parseGoalNote(note(baseFrontmatter));
 
   assert.ok(span);
-  assert.equal(span.title, "Studium");
+  assert.equal(span.title, "Studies");
   assert.equal(span.kind, "range");
-  assert.equal(span.status, "aktiv");
+  assert.equal(span.status, "active");
   assert.equal(span.color, "blue");
   assert.equal(span.start.getFullYear(), 2024);
   assert.equal(span.start.getMonth(), 9);
@@ -123,7 +161,7 @@ test("renders point goals without collapsing the original plan horizon", () => {
       "start-date": "2026-11-22",
       "end-date": "2026-11-22",
       type: "point",
-      status: "erreicht",
+      status: "achieved",
       "plan-ende": "2026-12-31",
     }),
   );
@@ -140,7 +178,7 @@ test("achieved goals keep their full original period", () => {
   const span = parseGoalNote(
     note({
       ...baseFrontmatter,
-      status: "erreicht",
+      status: "achieved",
       "start-date": "2020-01-01",
       "end-date": "2024-06-30",
       "plan-ende": "2026-01-01",
@@ -154,11 +192,11 @@ test("achieved goals keep their full original period", () => {
 });
 
 test("maps every status to the contract color", () => {
-  assert.equal(colorForStatus("geplant"), "gray");
-  assert.equal(colorForStatus("aktiv"), "blue");
-  assert.equal(colorForStatus("erreicht"), "green");
-  assert.equal(colorForStatus("gefährdet"), "orange");
-  assert.equal(colorForStatus("verworfen"), "gray");
+  assert.equal(colorForStatus("planned"), "gray");
+  assert.equal(colorForStatus("active"), "blue");
+  assert.equal(colorForStatus("achieved"), "green");
+  assert.equal(colorForStatus("at-risk"), "orange");
+  assert.equal(colorForStatus("abandoned"), "gray");
   assert.equal(colorForStatus("unknown"), "red");
 });
 
@@ -184,11 +222,11 @@ test("parses date-only strings as local dates", () => {
 test("detects a conflict when a dependent starts before its prerequisite ends", () => {
   const spans = [
     {
-      path: "Ziele/Studium.md",
-      title: "Studium",
+      path: "Goals/Studies.md",
+      title: "Studies",
       start: new Date(2024, 9, 1),
       end: new Date(2028, 2, 31),
-      status: "aktiv",
+      status: "active",
       color: "blue",
       kind: "range",
       tags: ["goal", "timeline"],
@@ -200,17 +238,17 @@ test("detects a conflict when a dependent starts before its prerequisite ends", 
       lane: 0,
     },
     {
-      path: "Ziele/Nebenjob.md",
-      title: "Nebenjob",
+      path: "Goals/Side job.md",
+      title: "Side job",
       start: new Date(2027, 0, 1),
       end: new Date(2027, 11, 31),
-      status: "gefährdet",
+      status: "at-risk",
       color: "orange",
       kind: "range",
       tags: ["goal", "timeline"],
       showOnTimeline: true,
       categories: [],
-      dependsOn: ["[[Studium]]"],
+      dependsOn: ["[[Studies]]"],
       precedes: [],
       follows: [],
       lane: 0,
@@ -218,22 +256,23 @@ test("detects a conflict when a dependent starts before its prerequisite ends", 
   ];
 
   const conflicts = goalConflicts(spans);
-  assert.deepEqual([...conflicts.keys()], ["Ziele/Nebenjob.md"]);
-  assert.deepEqual(conflicts.get("Ziele/Nebenjob.md"), ["Studium"]);
+  assert.deepEqual([...conflicts.keys()], ["Goals/Side job.md"]);
+  assert.deepEqual(conflicts.get("Goals/Side job.md"), ["Studies"]);
 });
 
 test("goal paths stay inside the configured folder", () => {
-  assert.equal(isGoalPath("Ziele/Studium.md"), true);
-  assert.equal(isGoalPath("ziele/Studium.md"), true);
-  assert.equal(isGoalPath("Ziele/Sub/Studium.md"), true);
-  assert.equal(isGoalPath("ZieleAndere/Studium.md"), false);
-  assert.equal(isGoalPath("Notes/Studium.md"), false);
+  assert.equal(isGoalPath("Goals/Studies.md"), true);
+  assert.equal(isGoalPath("goals/Studies.md"), true);
+  assert.equal(isGoalPath("Goals/Sub/Studies.md"), true);
+  assert.equal(isGoalPath("GoalsArchive/Studies.md"), false);
+  assert.equal(isGoalPath("Notes/Studies.md"), false);
+  assert.equal(isGoalPath("Ziele/Studies.md", "Ziele"), true);
 });
 
 test("loads and sorts only valid goals from the goal folder", () => {
-  const goalFile = { path: "Ziele/Studium.md", basename: "Studium" };
-  const secondFile = { path: "Ziele/Auswandern.md", basename: "Auswandern" };
-  const ignoredFile = { path: "Notes/Idee.md", basename: "Idee" };
+  const goalFile = { path: "Goals/Studies.md", basename: "Studies" };
+  const secondFile = { path: "Goals/Emigrate.md", basename: "Emigrate" };
+  const ignoredFile = { path: "Notes/Idea.md", basename: "Idea" };
   const caches = new Map([
     [
       goalFile,
@@ -279,6 +318,6 @@ test("loads and sorts only valid goals from the goal folder", () => {
 
   assert.deepEqual(
     spans.map((span) => span.title),
-    ["Auswandern", "Studium"],
+    ["Emigrate", "Studies"],
   );
 });

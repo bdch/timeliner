@@ -124,11 +124,11 @@ export class TimelineSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Status aliases")
       .setDesc(
-        "Map custom status values to geplant, aktiv, erreicht, gefährdet, or verworfen. One alias per line or comma separated, for example active=aktiv.",
+        "Map custom status values to planned, active, achieved, at-risk, or abandoned. One alias per line or comma separated, for example wip=active.",
       )
       .addTextArea((area) => {
         area
-          .setPlaceholder("active=aktiv, achieved=erreicht")
+          .setPlaceholder("wip=active, done=achieved")
           .setValue(settings.statusAliases);
 
         const persist = (): void => {
@@ -150,7 +150,7 @@ export class TimelineSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Task done statuses")
       .setDesc(
-        "Status values that count as completed, separated by commas.",
+        "Status values that count as completed, separated by commas. The default list also recognizes erledigt.",
       )
       .addText((text) => {
         text.setValue(settings.taskDoneStatuses);
@@ -167,7 +167,9 @@ export class TimelineSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Task open statuses")
-      .setDesc("Status values that count as open, separated by commas.")
+      .setDesc(
+        "Status values that count as open, separated by commas. The default list also recognizes offen.",
+      )
       .addText((text) => {
         text.setValue(settings.taskOpenStatuses);
 

@@ -3,7 +3,7 @@
   "name": "Obsidian Timeline Engine",
   "version": "0.0.1",
   "minAppVersion": "1.5.0",
-  "description": "Lebensziele and Activity views on one vertical timeline.",
+  "description": "Goals and Activity views on one vertical timeline.",
   "author": "bdch",
   "authorUrl": "https://git.bdch1.de/bdch/obisidian-timeline",
   "isDesktopOnly": false

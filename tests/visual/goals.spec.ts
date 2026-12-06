@@ -7,12 +7,15 @@ test("renders every goal on the timeline", async ({ ui, page }) => {
   await expect(page.locator(".ote-conflict-marker")).toHaveCount(1);
   await expect(page.locator(".ote-span.is-conflict")).toHaveCount(1);
   await expect(page.locator(".ote-span-card .ote-card-title")).toHaveText([
-    "Beispielziel - Studium",
-    "Beispielziel - Punkt",
-    "Beispielziel - Nebenjob",
-    "Beispielziel - Auswandern",
+    "Example goal - Studies",
+    "Example goal - Point",
+    "Example goal - Side job",
+    "Example goal - Emigrate",
   ]);
   await expect(page.locator(".ote-plan-marker")).toHaveCount(1);
+  await expect(
+    page.locator(".ote-span-card", { hasText: "Example goal - Point" }),
+  ).toContainText("-39 days");
 
   await ui.assertScreenshot("goals-timeline");
 });

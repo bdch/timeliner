@@ -5,7 +5,7 @@ import { build } from "esbuild";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
-const fixturesDir = path.join(root, "test-fixtures", "Ziele");
+const fixturesDir = path.join(root, "test-fixtures", "Goals");
 const outDir = path.join(here, "dist");
 
 await rm(outDir, { recursive: true, force: true });
@@ -22,7 +22,7 @@ for (const name of (await readdir(fixturesDir)).sort()) {
   const basename = name.slice(0, -".md".length);
 
   goals.push({
-    path: `Ziele/${name}`,
+    path: `Goals/${name}`,
     basename,
     frontmatter: parseFrontmatter(source, name),
   });

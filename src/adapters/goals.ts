@@ -1,11 +1,11 @@
 import type { App } from "obsidian";
 
 export type GoalStatus =
-  | "geplant"
-  | "aktiv"
-  | "erreicht"
-  | "gefährdet"
-  | "verworfen"
+  | "planned"
+  | "active"
+  | "achieved"
+  | "at-risk"
+  | "abandoned"
   | "unknown";
 
 export type GoalColor = "gray" | "blue" | "green" | "orange" | "red";
@@ -65,11 +65,11 @@ export interface GoalNote {
 }
 
 export const GOAL_STATUSES: readonly GoalStatus[] = [
-  "geplant",
-  "aktiv",
-  "erreicht",
-  "gefährdet",
-  "verworfen",
+  "planned",
+  "active",
+  "achieved",
+  "at-risk",
+  "abandoned",
 ];
 
 export const GOAL_COLORS: readonly GoalColor[] = [
@@ -81,18 +81,26 @@ export const GOAL_COLORS: readonly GoalColor[] = [
 ];
 
 export const DEFAULT_STATUS_ALIASES: Readonly<Record<string, GoalStatus>> = {
-  geplant: "geplant",
-  planned: "geplant",
-  aktiv: "aktiv",
-  active: "aktiv",
-  erreicht: "erreicht",
-  achieved: "erreicht",
-  "gefährdet": "gefährdet",
-  "at-risk": "gefährdet",
-  atrisk: "gefährdet",
-  verworfen: "verworfen",
-  abandoned: "verworfen",
+  planned: "planned",
+  geplant: "planned",
+  active: "active",
+  aktiv: "active",
+  achieved: "achieved",
+  erreicht: "achieved",
+  "at-risk": "at-risk",
+  atrisk: "at-risk",
+  "gefährdet": "at-risk",
+  abandoned: "abandoned",
+  verworfen: "abandoned",
 };
+
+export function canonicalGoalStatus(value: string): GoalStatus | undefined {
+  const normalized = value.normalize("NFC").trim().toLowerCase();
+
+  return Object.hasOwn(DEFAULT_STATUS_ALIASES, normalized)
+    ? DEFAULT_STATUS_ALIASES[normalized]
+    : undefined;
+}
 
 export const DEFAULT_GOAL_SCHEMA: GoalSchema = {
   tags: ["goal", "timeline"],
@@ -106,13 +114,13 @@ export const DEFAULT_GOAL_SCHEMA: GoalSchema = {
   prerequisitesField: "voraussetzungen",
   categoriesField: "categories",
   statusAliases: DEFAULT_STATUS_ALIASES,
-  defaultStatusValue: "geplant",
+  defaultStatusValue: "planned",
   defaultColor: "gray",
 };
 
 export const DEFAULT_GOAL_CONFIG: GoalConfig = {
-  folder: "Ziele",
-  template: "Templates/Ziel Template.md",
+  folder: "Goals",
+  template: "Templates/Goal Template.md",
   schema: DEFAULT_GOAL_SCHEMA,
 };
 
@@ -121,8 +129,12 @@ export function normalizeStatus(
   aliases: Readonly<Record<string, GoalStatus>> = DEFAULT_STATUS_ALIASES,
 ): GoalStatus {
   const normalized =
-    typeof value === "string" ? value.trim().toLowerCase() : "";
-  return aliases[normalized] ?? "unknown";
+    typeof value === "string"
+      ? value.normalize("NFC").trim().toLowerCase()
+      : "";
+  return Object.hasOwn(aliases, normalized)
+    ? (aliases[normalized] ?? "unknown")
+    : "unknown";
 }
 
 export function colorForStatus(status: GoalStatus): GoalColor {
@@ -130,15 +142,15 @@ export function colorForStatus(status: GoalStatus): GoalColor {
     return "red";
   }
 
-  if (status === "aktiv") {
+  if (status === "active") {
     return "blue";
   }
 
-  if (status === "erreicht") {
+  if (status === "achieved") {
     return "green";
   }
 
-  if (status === "gefährdet") {
+  if (status === "at-risk") {
     return "orange";
   }
 

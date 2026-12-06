@@ -22,16 +22,17 @@ export const UI_TEXT = {
     plannedEnd: "Planned end",
   },
   statusLabels: {
-    geplant: "Planned",
     planned: "Planned",
-    aktiv: "Active",
+    geplant: "Planned",
     active: "Active",
-    erreicht: "Achieved",
+    aktiv: "Active",
     achieved: "Achieved",
-    "gefährdet": "At risk",
+    erreicht: "Achieved",
     "at-risk": "At risk",
-    verworfen: "Abandoned",
+    atrisk: "At risk",
+    "gefährdet": "At risk",
     abandoned: "Abandoned",
+    verworfen: "Abandoned",
     unknown: "Unknown",
   } as Record<string, string>,
   colors: {
@@ -67,5 +68,9 @@ export const UI_TEXT = {
 } as const;
 
 export function goalStatusLabel(status: string): string {
-  return UI_TEXT.statusLabels[status] ?? status;
+  const normalized = status.normalize("NFC").trim().toLowerCase();
+
+  return Object.hasOwn(UI_TEXT.statusLabels, normalized)
+    ? (UI_TEXT.statusLabels[normalized] ?? status)
+    : status;
 }

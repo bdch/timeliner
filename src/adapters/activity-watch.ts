@@ -14,37 +14,43 @@ export interface ActivityWatchConfig {
 
 export type ActivityWatchEmitter = (event: ActivityEventInput) => Promise<void>;
 
-const DONE_STATUSES = new Set([
-  "done",
-  "completed",
-  "complete",
-  "erledigt",
-]);
-const OPEN_STATUSES = new Set([
+export const DEFAULT_DONE_STATUSES = ["done", "completed", "complete"] as const;
+export const DEFAULT_OPEN_STATUSES = [
   "open",
   "todo",
   "in-progress",
   "doing",
-  "offen",
-]);
+] as const;
+const LEGACY_DONE_STATUSES = ["erledigt"];
+const LEGACY_OPEN_STATUSES = ["offen"];
 const DEFAULT_NOTE_DEBOUNCE_MS = 800;
 
 function statusSet(
   value: string | undefined,
-  fallback: ReadonlySet<string>,
+  defaults: readonly string[],
+  legacy: readonly string[],
 ): ReadonlySet<string> {
-  if (!value) {
-    return fallback;
+  const configured = value
+    ? new Set(
+        value
+          .split(/[,\n]+/)
+          .map((status) => status.trim().toLowerCase())
+          .filter(Boolean),
+      )
+    : new Set(defaults);
+  const statuses = configured.size > 0 ? configured : new Set(defaults);
+  const usesDefaults =
+    configured.size === 0 ||
+    (configured.size === defaults.length &&
+      defaults.every((status) => configured.has(status)));
+
+  if (usesDefaults) {
+    for (const status of legacy) {
+      statuses.add(status);
+    }
   }
 
-  const statuses = new Set(
-    value
-      .split(/[,\n]+/)
-      .map((status) => status.trim().toLowerCase())
-      .filter(Boolean),
-  );
-
-  return statuses.size > 0 ? statuses : fallback;
+  return statuses;
 }
 
 export class ActivityWatcher {
@@ -182,11 +188,13 @@ export class ActivityWatcher {
 
     const done = statusSet(
       this.config().taskDoneStatuses,
-      DONE_STATUSES,
+      DEFAULT_DONE_STATUSES,
+      LEGACY_DONE_STATUSES,
     );
     const open = statusSet(
       this.config().taskOpenStatuses,
-      OPEN_STATUSES,
+      DEFAULT_OPEN_STATUSES,
+      LEGACY_OPEN_STATUSES,
     );
 
     if (done.has(status) && !done.has(previous)) {
