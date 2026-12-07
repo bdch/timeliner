@@ -18,7 +18,7 @@ Goals and Activity views on one vertical timeline.
 
 ### Manual install
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from a release.
+1. Download `main.js`, `manifest.json`, and `styles.css` from a GitHub release.
 2. Create `.obsidian/plugins/timeliner/` in your vault.
 3. Copy the three files into that folder.
 4. Enable **Timeliner** in **Settings → Community plugins**.
@@ -34,7 +34,7 @@ npm run build
 
 Copy `main.js`, `manifest.json`, and `styles.css` into `.obsidian/plugins/timeliner/`.
 
-A Community directory release is not published yet. See [issue #17](https://git.bdch1.de/bdch/obisidian-timeline/issues/17) for the remaining release steps.
+Releases are published from the public GitHub mirror: [github.com/bdch/timeliner/releases](https://github.com/bdch/timeliner/releases). The Community directory submission is tracked in [issue #21](https://git.bdch1.de/bdch/obisidian-timeline/issues/21).
 
 ### Upgrade from `obisidian-timeline`
 
@@ -311,7 +311,9 @@ The active log rotates at 1 MB into `activity-log.<timestamp>.jsonl`. The newest
 - `npm run test:e2e`
 - `npm run typecheck:tests`
 
-The repository is `https://git.bdch1.de/bdch/obisidian-timeline`.
+Development repository: `https://git.bdch1.de/bdch/obisidian-timeline`.
+
+Public releases: `https://github.com/bdch/timeliner`.
 
 ## License
 
