@@ -315,6 +315,10 @@ Development repository: `https://git.bdch1.de/bdch/obisidian-timeline`.
 
 Public releases: `https://github.com/bdch/timeliner`.
 
+## Credits
+
+I was looking for a timeline plugin, and behold. reddit has gifted me [this post](https://www.reddit.com/r/ObsidianMD/comments/1wz07ws/comprehensive_historical_timeline_of_my_actions/)! Kudos goes to the OP of this post. Just want to credit him. Cheers.
+
 ## License
 
 MIT.
