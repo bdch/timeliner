@@ -35,7 +35,7 @@ function resolveActivityAction(action, reason) {
   }
   return { action: void 0, reason };
 }
-function activityLogPath(app, pluginFolder = "obisidian-timeline") {
+function activityLogPath(app, pluginFolder = "timeliner") {
   return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
 }
 function createActivityEvent(input) {
@@ -762,8 +762,7 @@ var init_strings = __esm({
         refreshActivity: "Refresh Activity timeline",
         createGoal: "Create goal at today",
         createTask: "Create task at today",
-        createNote: "Create note at today",
-        logSample: "Log sample activity event"
+        createNote: "Create note at today"
       },
       settings: {
         eventLane: "Show event lane in Goals",
@@ -2842,7 +2841,6 @@ var GoalWatcher = class {
 };
 
 // src/plugin/commands.ts
-init_activity();
 init_compose();
 init_strings();
 init_definitions();
@@ -2927,13 +2925,6 @@ function registerCommands(plugin) {
       void createNoteAtToday(plugin);
     }
   });
-  plugin.addCommand({
-    id: "log-sample-activity-event",
-    name: UI_TEXT.commands.logSample,
-    callback: () => {
-      void logSampleActivity(plugin);
-    }
-  });
 }
 async function createGoalAtToday(plugin) {
   await composeGoal(
@@ -2960,49 +2951,6 @@ async function createNoteAtToday(plugin) {
     plugin.getSettings().noteFolder,
     (event) => plugin.recordActivity(event)
   );
-  await refreshViews(plugin, ACTIVITY_VIEW.type);
-}
-async function logSampleActivity(plugin) {
-  const settings = plugin.getSettings();
-  const samples = [
-    {
-      type: "note",
-      origin: "core",
-      title: "Created note: Goals",
-      path: `${settings.goalFolder}/Example goal - Studies.md`,
-      excerpt: "New goal note.",
-      action: "created"
-    },
-    {
-      type: "task",
-      origin: "tasks",
-      title: "Task completed",
-      path: `${settings.taskFolder}/Example task.md`,
-      action: "completed"
-    },
-    {
-      type: "capture",
-      origin: "clippings",
-      title: "Captured article",
-      path: `${settings.noteFolder}/Example capture.md`,
-      excerpt: "Saved for later.",
-      action: "captured"
-    },
-    {
-      type: "canvas",
-      origin: "core",
-      title: "Updated canvas",
-      path: `${settings.noteFolder}/Example canvas.canvas`,
-      action: "edited"
-    }
-  ];
-  for (const sample of samples) {
-    await appendActivityEvent(
-      plugin.app,
-      sample,
-      plugin.getActivityLogPath()
-    );
-  }
   await refreshViews(plugin, ACTIVITY_VIEW.type);
 }
 
@@ -3147,6 +3095,63 @@ function normalizeLocale(value) {
     return Intl.DateTimeFormat.supportedLocalesOf([candidate]).length > 0 ? candidate : DEFAULT_SETTINGS.locale;
   } catch {
     return DEFAULT_SETTINGS.locale;
+  }
+}
+
+// src/plugin/legacy.ts
+var LEGACY_PLUGIN_ID = "obisidian-timeline";
+async function migrateLegacyPluginData(app, newDir) {
+  if (!newDir) {
+    return false;
+  }
+  const oldDir = `${app.vault.configDir}/plugins/${LEGACY_PLUGIN_ID}`;
+  if (oldDir === newDir) {
+    return false;
+  }
+  const adapter = app.vault.adapter;
+  if (!await safeExists2(adapter, oldDir)) {
+    return false;
+  }
+  let migrated = false;
+  if (await safeExists2(adapter, `${oldDir}/data.json`) && !await safeExists2(adapter, `${newDir}/data.json`)) {
+    await ensureDir(adapter, newDir);
+    await adapter.write(
+      `${newDir}/data.json`,
+      await adapter.read(`${oldDir}/data.json`)
+    );
+    migrated = true;
+  }
+  let listing;
+  try {
+    listing = await adapter.list(oldDir);
+  } catch {
+    return migrated;
+  }
+  for (const file of listing.files) {
+    const name = file.slice(oldDir.length + 1);
+    if (!name.startsWith("activity-log") || !name.endsWith(".jsonl")) {
+      continue;
+    }
+    const target = `${newDir}/${name}`;
+    if (await safeExists2(adapter, target)) {
+      continue;
+    }
+    await ensureDir(adapter, newDir);
+    await adapter.write(target, await adapter.read(file));
+    migrated = true;
+  }
+  return migrated;
+}
+async function ensureDir(adapter, path) {
+  if (!await safeExists2(adapter, path)) {
+    await adapter.mkdir(path);
+  }
+}
+async function safeExists2(adapter, path) {
+  try {
+    return await adapter.exists(path);
+  } catch {
+    return false;
   }
 }
 
@@ -3328,6 +3333,12 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
   goalWatcher = null;
   activityWatcher = null;
   async onload() {
+    try {
+      const pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+      await migrateLegacyPluginData(this.app, pluginDir);
+    } catch (error) {
+      console.error(error);
+    }
     await this.loadSettings();
     await registerViews(this);
     registerCommands(this);
@@ -3431,26 +3442,26 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
       } catch (error) {
         console.error(error);
         new import_obsidian4.Notice(
-          "Timeline Engine: could not save the migrated folder or template settings."
+          "Timeliner: could not save the migrated folder or template settings."
         );
       }
     }
     if (resolved.ambiguousGoalFolder) {
       new import_obsidian4.Notice(
-        "Timeline Engine: both Ziele and Goals exist. Using Ziele; set the Goal folder in settings."
+        "Timeliner: both Ziele and Goals exist. Using Ziele; set the Goal folder in settings."
       );
     } else if (resolved.migratedGoalFolder) {
       new import_obsidian4.Notice(
-        "Timeline Engine: using the existing Ziele goal folder. Set the Goal folder in settings to change it."
+        "Timeliner: using the existing Ziele goal folder. Set the Goal folder in settings to change it."
       );
     }
     if (resolved.ambiguousGoalTemplate) {
       new import_obsidian4.Notice(
-        "Timeline Engine: both the Ziele and Goal templates exist. Using the Ziele template; set the Goal template in settings."
+        "Timeliner: both the Ziele and Goal templates exist. Using the Ziele template; set the Goal template in settings."
       );
     } else if (resolved.migratedGoalTemplate) {
       new import_obsidian4.Notice(
-        "Timeline Engine: using the existing Ziele goal template. Set the Goal template in settings to change it."
+        "Timeliner: using the existing Ziele goal template. Set the Goal template in settings to change it."
       );
     }
   }
@@ -3459,8 +3470,5 @@ var TimelinePlugin = class extends import_obsidian4.Plugin {
     this.goalWatcher = null;
     this.activityWatcher?.stop();
     this.activityWatcher = null;
-    for (const definition of VIEW_DEFINITIONS) {
-      this.app.workspace.detachLeavesOfType(definition.type);
-    }
   }
 };

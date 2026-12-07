@@ -1,8 +1,8 @@
 # CONTEXT.md
 
-Domain language for the Obsidian Timeline Engine. Terms only, no decisions.
+Domain language for Timeliner. Terms only, no decisions.
 
-## Timeline Engine
+## Timeliner
 
 Shared rendering and query layer for time-based views. Provides the time axis, zoom levels, filters, rail rendering, lanes, and click-to-insert semantics.
 

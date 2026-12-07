@@ -30,8 +30,8 @@ describe("Cross-view goal audit flow", () => {
   });
 
   it("records a goal status change in the activity log", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-goals-timeline");
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-goals-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
 
     await expect(goalsView()).toExist();
     await expect(activityView()).toBeDisplayed();
@@ -51,7 +51,7 @@ describe("Cross-view goal audit flow", () => {
     await browser.waitUntil(
       async () => {
         const log = await browser.executeObsidian(async ({ app }) => {
-          const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+          const path = `${app.vault.configDir}/plugins/timeliner/activity-log.jsonl`;
           try {
             return await app.vault.adapter.read(path);
           } catch {
@@ -64,7 +64,7 @@ describe("Cross-view goal audit flow", () => {
     );
 
     const log = await browser.executeObsidian(async ({ app }) => {
-      const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+      const path = `${app.vault.configDir}/plugins/timeliner/activity-log.jsonl`;
       try {
         return await app.vault.adapter.read(path);
       } catch {

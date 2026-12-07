@@ -1,13 +1,13 @@
 {
-  "name": "obisidian-timeline",
-  "version": "0.0.1",
-  "description": "Goals and Activity views on one vertical timeline.",
+  "name": "timeliner",
+  "version": "1.0.0",
+  "description": "Track goals and activity on one vertical timeline.",
   "type": "module",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
-    "test": "npm run build && node --test tests/time-axis.test.mjs tests/query.test.mjs tests/render.test.mjs tests/goals.test.mjs tests/config.test.mjs tests/views.test.mjs tests/activity.test.mjs tests/activity-watch.test.mjs tests/goal-watch.test.mjs",
+    "test": "npm run build && node --test tests/time-axis.test.mjs tests/query.test.mjs tests/render.test.mjs tests/goals.test.mjs tests/config.test.mjs tests/legacy.test.mjs tests/views.test.mjs tests/activity.test.mjs tests/activity-watch.test.mjs tests/goal-watch.test.mjs",
     "test:ui": "npm run build:ui && playwright test",
     "test:ui:update": "npm run build:ui && playwright test --update-snapshots=all",
     "test:e2e": "npm run build && wdio run ./wdio.conf.mts",

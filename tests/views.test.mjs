@@ -108,3 +108,33 @@ test("bundle never registers the ob-timeline codeblock", async () => {
   assert.ok(!bundle.includes("ob-timeline"));
   assert.ok(!bundle.includes("registerMarkdownCodeBlockProcessor"));
 });
+
+test("release bundle has no sample command or leaf detach", async () => {
+  const bundle = await readFile(new URL("../main.js", import.meta.url), "utf8");
+
+  assert.ok(!bundle.includes("log-sample-activity-event"));
+  assert.ok(!bundle.includes("Log sample activity event"));
+  assert.ok(!bundle.includes("detachLeavesOfType"));
+});
+
+test("release metadata matches the Timeliner identity", async () => {
+  const manifest = JSON.parse(
+    await readFile(new URL("../manifest.json", import.meta.url), "utf8"),
+  );
+  const packageJson = JSON.parse(
+    await readFile(new URL("../package.json", import.meta.url), "utf8"),
+  );
+  const versions = JSON.parse(
+    await readFile(new URL("../versions.json", import.meta.url), "utf8"),
+  );
+
+  assert.equal(manifest.id, "timeliner");
+  assert.equal(manifest.name, "Timeliner");
+  assert.equal(manifest.name.includes("Obsidian"), false);
+  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.minAppVersion, "1.5.0");
+  assert.equal(manifest.isDesktopOnly, false);
+  assert.equal(packageJson.name, "timeliner");
+  assert.equal(packageJson.version, manifest.version);
+  assert.equal(versions[manifest.version], manifest.minAppVersion);
+});

@@ -17,7 +17,7 @@ describe("Click-to-insert composers", () => {
   });
 
   it("creates a goal with today as start date", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:create-goal-at-today");
+    await browser.executeObsidianCommand("timeliner:create-goal-at-today");
 
     const date = today();
     const exists = await browser.executeObsidian(async ({ app }, path) => {
@@ -39,7 +39,7 @@ describe("Click-to-insert composers", () => {
   });
 
   it("creates a task with today as scheduled date", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:create-task-at-today");
+    await browser.executeObsidianCommand("timeliner:create-task-at-today");
 
     const exists = await browser.executeObsidian(async ({ app }, path) => {
       return app.vault.adapter.exists(path);
@@ -49,7 +49,7 @@ describe("Click-to-insert composers", () => {
   });
 
   it("creates a note with today as created date", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:create-note-at-today");
+    await browser.executeObsidianCommand("timeliner:create-note-at-today");
 
     const exists = await browser.executeObsidian(async ({ app }, path) => {
       return app.vault.adapter.exists(path);

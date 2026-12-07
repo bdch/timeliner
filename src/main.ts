@@ -18,6 +18,7 @@ import {
   vaultPathFinder,
   type TimelineSettings,
 } from "./plugin/config";
+import { migrateLegacyPluginData } from "./plugin/legacy";
 import { TimelineSettingTab } from "./plugin/settings";
 import { refreshViews, registerViews } from "./plugin/views";
 import { ACTIVITY_VIEW, VIEW_DEFINITIONS } from "./views/definitions";
@@ -28,6 +29,15 @@ export default class TimelinePlugin extends Plugin {
   private activityWatcher: ActivityWatcher | null = null;
 
   async onload(): Promise<void> {
+    try {
+      const pluginDir =
+        this.manifest.dir ??
+        `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+      await migrateLegacyPluginData(this.app, pluginDir);
+    } catch (error) {
+      console.error(error);
+    }
+
     await this.loadSettings();
 
     await registerViews(this);
@@ -159,28 +169,28 @@ export default class TimelinePlugin extends Plugin {
       } catch (error) {
         console.error(error);
         new Notice(
-          "Timeline Engine: could not save the migrated folder or template settings.",
+          "Timeliner: could not save the migrated folder or template settings.",
         );
       }
     }
 
     if (resolved.ambiguousGoalFolder) {
       new Notice(
-        "Timeline Engine: both Ziele and Goals exist. Using Ziele; set the Goal folder in settings.",
+        "Timeliner: both Ziele and Goals exist. Using Ziele; set the Goal folder in settings.",
       );
     } else if (resolved.migratedGoalFolder) {
       new Notice(
-        "Timeline Engine: using the existing Ziele goal folder. Set the Goal folder in settings to change it.",
+        "Timeliner: using the existing Ziele goal folder. Set the Goal folder in settings to change it.",
       );
     }
 
     if (resolved.ambiguousGoalTemplate) {
       new Notice(
-        "Timeline Engine: both the Ziele and Goal templates exist. Using the Ziele template; set the Goal template in settings.",
+        "Timeliner: both the Ziele and Goal templates exist. Using the Ziele template; set the Goal template in settings.",
       );
     } else if (resolved.migratedGoalTemplate) {
       new Notice(
-        "Timeline Engine: using the existing Ziele goal template. Set the Goal template in settings to change it.",
+        "Timeliner: using the existing Ziele goal template. Set the Goal template in settings to change it.",
       );
     }
   }
@@ -190,9 +200,5 @@ export default class TimelinePlugin extends Plugin {
     this.goalWatcher = null;
     this.activityWatcher?.stop();
     this.activityWatcher = null;
-
-    for (const definition of VIEW_DEFINITIONS) {
-      this.app.workspace.detachLeavesOfType(definition.type);
-    }
   }
 }

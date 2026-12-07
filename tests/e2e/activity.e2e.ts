@@ -83,7 +83,7 @@ describe("Activity view in a real vault", () => {
     await obsidianPage.resetVault();
 
     await browser.executeObsidian(async ({ app }) => {
-      const dir = `${app.vault.configDir}/plugins/obisidian-timeline`;
+      const dir = `${app.vault.configDir}/plugins/timeliner`;
       await app.vault.adapter.mkdir(dir).catch(() => {});
 
       const events = [
@@ -124,7 +124,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("renders events, heatmap, and by-type bars", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
 
     await expect(activityView()).toBeDisplayed();
     assert.ok(await activityView().$(".ote-activity-layout").isExisting());
@@ -152,7 +152,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("filters by type chip", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
     const tasksChip = activityView().$(
@@ -179,7 +179,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("filters by folder prefix", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
     const select = activityView().$(".ote-folder-filter select");
@@ -200,7 +200,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("changes zoom", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
     const zoomText = async () =>
@@ -228,7 +228,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("creates a note and a task from the buttons", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
     const noteButton = activityView().$("//button[text()='New note']");
@@ -240,7 +240,7 @@ describe("Activity view in a real vault", () => {
     await browser.waitUntil(
       async () => {
         const log = await browser.executeObsidian(async ({ app }) => {
-          const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+          const path = `${app.vault.configDir}/plugins/timeliner/activity-log.jsonl`;
           try {
             return await app.vault.adapter.read(path);
           } catch {
@@ -256,7 +256,7 @@ describe("Activity view in a real vault", () => {
   });
 
   it("logs task and note changes without external plugins", async () => {
-    await browser.executeObsidianCommand("obisidian-timeline:open-activity-timeline");
+    await browser.executeObsidianCommand("timeliner:open-activity-timeline");
     await expect(activityView()).toBeDisplayed();
 
     await browser.executeObsidian(async ({ app, obsidian }) => {

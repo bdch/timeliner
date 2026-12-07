@@ -1,4 +1,4 @@
-/* Plugin styles for the Timeline Engine. Keep selectors scoped to .ote-* . */
+/* Plugin styles for Timeliner. Keep selectors scoped to .ote-* . */
 
 .ote-view {
   padding: 16px;
@@ -197,6 +197,7 @@
   margin-top: 8px;
   padding: 8px 10px;
   border-radius: 6px;
+  background: var(--background-secondary);
   background: color-mix(in srgb, var(--background-secondary) 88%, black);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -322,6 +323,20 @@
 }
 
 @container (max-width: 620px) {
+  .ote-activity-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ote-activity-sidebar {
+    position: static;
+    padding-top: 16px;
+    padding-left: 0;
+    border-top: 1px solid var(--background-modifier-border);
+    border-left: none;
+  }
+}
+
+@media (max-width: 620px) {
   .ote-activity-layout {
     grid-template-columns: minmax(0, 1fr);
   }

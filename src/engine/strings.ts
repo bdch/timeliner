@@ -8,7 +8,6 @@ export const UI_TEXT = {
     createGoal: "Create goal at today",
     createTask: "Create task at today",
     createNote: "Create note at today",
-    logSample: "Log sample activity event",
   },
   settings: {
     eventLane: "Show event lane in Goals",

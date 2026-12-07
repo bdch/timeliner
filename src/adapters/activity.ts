@@ -106,7 +106,7 @@ export function resolveActivityAction(
 
 export function activityLogPath(
   app: App,
-  pluginFolder = "obisidian-timeline",
+  pluginFolder = "timeliner",
 ): string {
   return `${app.vault.configDir}/plugins/${pluginFolder}/activity-log.jsonl`;
 }

@@ -215,7 +215,7 @@ describe("Goals view in a real vault", () => {
     await browser.waitUntil(
       async () => {
         const log = await browser.executeObsidian(async ({ app }) => {
-          const path = `${app.vault.configDir}/plugins/obisidian-timeline/activity-log.jsonl`;
+          const path = `${app.vault.configDir}/plugins/timeliner/activity-log.jsonl`;
           try {
             return await app.vault.adapter.read(path);
           } catch {
@@ -262,7 +262,7 @@ describe("Goals view in a real vault", () => {
   it("creates a goal from the command and refreshes the view", async () => {
     await openFromCommandPalette();
 
-    await browser.executeObsidianCommand("obisidian-timeline:create-goal-at-today");
+    await browser.executeObsidianCommand("timeliner:create-goal-at-today");
 
     await browser.waitUntil(
       async () =>
@@ -327,7 +327,7 @@ describe("Goals view in a real vault", () => {
           }
         ).plugins;
 
-        const plugin = plugins.plugins["obisidian-timeline"]!;
+        const plugin = plugins.plugins["timeliner"]!;
         await plugin.updateSettings({
           goalFolder: "Objectives",
           statusAliases: "wip=active",
@@ -408,7 +408,7 @@ describe("Goals view in a real vault", () => {
           }
         ).plugins;
 
-        await plugins.plugins["obisidian-timeline"]!.updateSettings({
+        await plugins.plugins["timeliner"]!.updateSettings({
           goalFolder: "Goals",
           statusAliases: "",
         });
@@ -424,7 +424,7 @@ describe("Goals view in a real vault", () => {
   it("keeps a legacy Ziele vault when no settings were saved", async () => {
     try {
       await browser.executeObsidian(async ({ app }) => {
-      const id = "obisidian-timeline";
+      const id = "timeliner";
       const manager = (
         app as unknown as {
           plugins: {
@@ -478,7 +478,7 @@ describe("Goals view in a real vault", () => {
           };
         }
       ).plugins;
-      return manager.plugins["obisidian-timeline"]?.settings?.goalFolder ?? null;
+      return manager.plugins["timeliner"]?.settings?.goalFolder ?? null;
     });
 
     assert.equal(folder, "Ziele");
@@ -518,7 +518,7 @@ describe("Goals view in a real vault", () => {
           }
         ).plugins;
 
-        await manager.plugins["obisidian-timeline"]!.updateSettings({
+        await manager.plugins["timeliner"]!.updateSettings({
           goalFolder: "Goals",
           statusAliases: "",
         });

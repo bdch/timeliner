@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Project: Obsidian Timeline Engine. Primary view is Goals, secondary view is Activity.
+Project: Timeliner. Primary view is Goals, secondary view is Activity.
 
 ## Language
 

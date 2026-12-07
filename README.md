@@ -1,4 +1,4 @@
-# Obsidian Timeline Engine
+# Timeliner
 
 Goals and Activity views on one vertical timeline.
 
@@ -19,11 +19,11 @@ Goals and Activity views on one vertical timeline.
 ### Manual install
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from a release.
-2. Create `.obsidian/plugins/obisidian-timeline/` in your vault.
+2. Create `.obsidian/plugins/timeliner/` in your vault.
 3. Copy the three files into that folder.
-4. Enable **Timeline Engine** in **Settings → Community plugins**.
+4. Enable **Timeliner** in **Settings → Community plugins**.
 
-The plugin folder must match the `id` in `manifest.json`. The current id is `obisidian-timeline`.
+The plugin folder must match the `id` in `manifest.json`. The current id is `timeliner`.
 
 ### From source
 
@@ -32,9 +32,26 @@ npm install
 npm run build
 ```
 
-Copy `main.js`, `manifest.json`, and `styles.css` into `.obsidian/plugins/obisidian-timeline/`.
+Copy `main.js`, `manifest.json`, and `styles.css` into `.obsidian/plugins/timeliner/`.
 
 A Community directory release is not published yet. See [issue #17](https://git.bdch1.de/bdch/obisidian-timeline/issues/17) for the remaining release steps.
+
+### Upgrade from `obisidian-timeline`
+
+The plugin ID changed to `timeliner`. Settings and the activity log live under `.obsidian/plugins/obisidian-timeline/`.
+
+- If the old folder still exists, the plugin copies `data.json` and `activity-log*.jsonl` into `.obsidian/plugins/timeliner/` on first load. It never deletes the old folder.
+- If the old folder was renamed to `timeliner`, settings and the log move with it and no copy is needed.
+- Do not rename the folder independently on several synced devices.
+
+Manual rename:
+
+1. Disable the plugin on desktop and mobile.
+2. Close Obsidian.
+3. Rename `.obsidian/plugins/obisidian-timeline` to `timeliner` on the sync source device.
+4. Remove the old ID from `community-plugins.json` if it remains.
+5. Let sync settle, start mobile, and enable **Timeliner**.
+6. Verify settings and the Activity log, then keep the old folder as a backup.
 
 ## Quick start
 

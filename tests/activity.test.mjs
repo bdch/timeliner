@@ -101,7 +101,7 @@ test("parses valid events and rejects invalid ones", () => {
 
 test("loads and sorts events, skipping malformed lines", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   await app.vault.adapter.append(
     path,
@@ -122,7 +122,7 @@ test("loads and sorts events, skipping malformed lines", async () => {
 
 test("appends an event and creates the directory", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   const event = await appendActivityEvent(
     app,
@@ -148,7 +148,7 @@ test("filters combine type and folder with AND semantics", () => {
 
 test("deduplicates identical ids and sorts by timestamp then id", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   await app.vault.adapter.append(
     path,
@@ -173,7 +173,7 @@ test("deduplicates identical ids and sorts by timestamp then id", async () => {
 
 test("rotates the log when it exceeds the size limit", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   await app.vault.adapter.append(path, "x".repeat(20));
   const archive = await rotateActivityLog(app, path, 10);
@@ -185,7 +185,7 @@ test("rotates the log when it exceeds the size limit", async () => {
 
 test("concurrent rotations keep a single archive", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   await app.vault.adapter.append(path, "x".repeat(20));
   const archives = await Promise.all([
@@ -204,7 +204,7 @@ test("concurrent rotations keep a single archive", async () => {
 
 test("keeps only the newest archives after rotation", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   for (const stamp of [1, 2, 3, 4]) {
     await app.vault.adapter.append(
@@ -224,7 +224,7 @@ test("keeps only the newest archives after rotation", async () => {
 
 test("loads events from rotated logs", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
   const archive = path.replace(/\.jsonl$/, ".1000.jsonl");
 
   await app.vault.adapter.append(
@@ -245,7 +245,7 @@ test("loads events from rotated logs", async () => {
 
 test("appends after a truncated line without merging", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   await app.vault.adapter.append(path, '{"id":"broken"');
   const event = await appendActivityEvent(
@@ -266,7 +266,7 @@ test("appends after a truncated line without merging", async () => {
 
 test("orders same-stamp archives by suffix", async () => {
   const app = makeApp();
-  const path = ".obsidian/plugins/obisidian-timeline/activity-log.jsonl";
+  const path = ".obsidian/plugins/timeliner/activity-log.jsonl";
 
   for (const suffix of ["", "-1", "-2", "-3"]) {
     await app.vault.adapter.append(
@@ -302,7 +302,7 @@ test("activityLogPath uses the config dir", () => {
   const app = makeApp();
   assert.equal(
     activityLogPath(app),
-    ".obsidian/plugins/obisidian-timeline/activity-log.jsonl",
+    ".obsidian/plugins/timeliner/activity-log.jsonl",
   );
 });
 
